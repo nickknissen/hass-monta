@@ -72,32 +72,20 @@ def _resolve_coordinator(
     raise HomeAssistantError(msg)
 
 
-def _state_error_message(
-    action: str,
-    charge_point_state: str,
-    expected_state: str,
-) -> HomeAssistantError:
-    msg = (
-        f"Cannot {action} charging. "
-        f"Charger is in state '{charge_point_state}'. Expected: {expected_state}"
-    )
-    return HomeAssistantError(msg)
-
-
 async def _service_handle_start_charging(service_call: ServiceCall) -> None:
-    """Handle the start charging service call."""
+    """Handle the start charging service call.
+
+    Whether the charger can take a charge is decided by the coordinator, so
+    the service and the Start/Stop switch refuse the same states.
+    """
     charge_point_id = _resolve_charge_point_id(
         service_call.hass, service_call.data["charge_point_id"],
     )
     _LOGGER.debug("Called start charging for %s", charge_point_id)
 
     coordinator = _resolve_coordinator(service_call.hass, charge_point_id)
-
-    charge_point_state = coordinator.data[charge_point_id].state
-    if charge_point_state != "available":
-        raise _state_error_message("start", charge_point_state, "available")
-
     await coordinator.async_start_charge(charge_point_id)
+    coordinator.async_schedule_confirm_refresh()
     _LOGGER.info(
         "Successfully started charging for charge point %s",
         charge_point_id,
@@ -112,12 +100,8 @@ async def _service_handle_stop_charging(service_call: ServiceCall) -> None:
     _LOGGER.debug("Called stop charging for %s", charge_point_id)
 
     coordinator = _resolve_coordinator(service_call.hass, charge_point_id)
-
-    charge_point_state = coordinator.data[charge_point_id].state
-    if not charge_point_state.startswith("busy"):
-        raise _state_error_message("stop", charge_point_state, "busy")
-
     await coordinator.async_stop_charge(charge_point_id)
+    coordinator.async_schedule_confirm_refresh()
     _LOGGER.info(
         "Successfully stopped charging for charge point %s",
         charge_point_id,

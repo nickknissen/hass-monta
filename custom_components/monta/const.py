@@ -49,6 +49,24 @@ class ChargerStatus(enum.StrEnum):
     OTHER = "other"
 
 
+# Charger states in which a charge session is open, whether or not power is
+# flowing: a paused session, or a full car, reports busy-non-charging. Monta
+# refuses to start a second charge on top of one (HTTP 412).
+CHARGER_SESSION_OPEN_STATES = frozenset(
+    {
+        ChargerStatus.BUSY,
+        ChargerStatus.BUSY_CHARGING,
+        ChargerStatus.BUSY_NON_CHARGING,
+        ChargerStatus.BUSY_SCHEDULED,
+    },
+)
+
+# Charger states in which Monta cannot reach the charger to act on it.
+CHARGER_UNREACHABLE_STATES = frozenset(
+    {ChargerStatus.DISCONNECTED, ChargerStatus.ERROR},
+)
+
+
 class WalletStatus(enum.StrEnum):
     """Wallet Status Description."""
 

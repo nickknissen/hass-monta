@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from homeassistant.const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, Platform
 from homeassistant.core import callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from monta import MontaApiClient
@@ -170,9 +171,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     }
 
     # https://developers.home-assistant.io/docs/integration_fetching_data#coordinated-single-api-poll-for-data-for-all-entities
+    # Only the charge points are required to set up. The wallet and its
+    # transactions are refreshed without failing setup: an account can lack a
+    # personal wallet, or that endpoint can be down, and neither is a reason
+    # to keep the chargers away. Their sensors stay unavailable meanwhile,
+    # and refused credentials still start reauthentication from there.
     await charge_point_coordinator.async_config_entry_first_refresh()
-    await wallet_coordinator.async_config_entry_first_refresh()
-    await transaction_coordinator.async_config_entry_first_refresh()
+    await wallet_coordinator.async_refresh()
+    await transaction_coordinator.async_refresh()
+    entry.async_on_unload(charge_point_coordinator.async_cancel_confirm_refresh)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -195,6 +202,29 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             # single one of them.
             async_unload_services(hass)
     return unloaded
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    device_entry: dr.DeviceEntry,
+) -> bool:
+    """Let the user delete a charger the account no longer has.
+
+    Chargers that vanish from the account are kept as unavailable rather than
+    deleted on the spot, since one short response should not wipe a device
+    and its history. A charger still on the account cannot be deleted, as the
+    next update would only bring it back.
+    """
+    coordinator = hass.data[DOMAIN][entry.entry_id]["charge_point"]
+    for domain, identifier in device_entry.identifiers:
+        if domain != DOMAIN:
+            continue
+        if identifier.isdigit() and int(identifier) in (coordinator.data or {}):
+            return False
+        if identifier == f"account_{entry.entry_id}":
+            return False
+    return True
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
