@@ -2,7 +2,7 @@
 	"config": {
 		"step": {
 			"user": {
-				"description": "In order to obtain an access token for our endpoints, you need to provide a Client ID and Client Secret. You can create them in CPMS: https://portal2.monta.app/",
+				"description": "In order to obtain an access token for our endpoints, you need to provide a Client ID and Client Secret. You can create them in CPMS: {applications_url}",
 				"data": {
 					"client_id": "Client ID",
 					"client_secret": "Client Secret",
@@ -18,7 +18,7 @@
 			},
 			"reauth_confirm": {
 				"title": "Reauthenticate Monta",
-				"description": "The credentials for {name} are no longer accepted. Create or copy a new Client ID and Client Secret in CPMS: https://portal2.monta.app/applications",
+				"description": "The credentials for {name} are no longer accepted. Create or copy a new Client ID and Client Secret in CPMS: {applications_url}",
 				"data": {
 					"client_id": "Client ID",
 					"client_secret": "Client Secret"
@@ -48,8 +48,8 @@
 					"scan_interval_transactions": "Transactions Scan Interval (seconds)"
 				},
 				"data_description": {
-					"client_id": "Your Monta API Client ID from https://portal2.monta.app/applications",
-					"client_secret": "Your Monta API Client Secret from https://portal2.monta.app/applications. Leave blank to keep the current one.",
+					"client_id": "Your Monta API Client ID from {applications_url}",
+					"client_secret": "Your Monta API Client Secret from {applications_url}. Leave blank to keep the current one.",
 					"scan_interval_charge_points": "How often to fetch charge point data. Recommended: 120 seconds (Monta has rate limit of 10 requests/min)",
 					"scan_interval_wallet": "How often to fetch wallet data. Recommended: 600 seconds (10 minutes)",
 					"scan_interval_transactions": "How often to fetch transaction data. Recommended: 600 seconds (10 minutes)"

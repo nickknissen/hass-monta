@@ -17,6 +17,7 @@ from monta import (
 )
 
 from .const import (
+    APPLICATIONS_URL,
     CONF_SCAN_INTERVAL_CHARGE_POINTS,
     CONF_SCAN_INTERVAL_TRANSACTIONS,
     CONF_SCAN_INTERVAL_WALLET,
@@ -214,6 +215,7 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=build_schema(user_input or {}),
             errors=_errors,
+            description_placeholders={"applications_url": APPLICATIONS_URL},
         )
 
     async def async_step_reauth(
@@ -274,6 +276,10 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 {CONF_CLIENT_ID: entry.data.get(CONF_CLIENT_ID)},
             ),
             errors=_errors,
+            description_placeholders={
+                "name": entry.title,
+                "applications_url": APPLICATIONS_URL,
+            },
         )
 
     @staticmethod
@@ -409,4 +415,5 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
             step_id="init",
             data_schema=build_schema(defaults, secret_required=False),
             errors=_errors,
+            description_placeholders={"applications_url": APPLICATIONS_URL},
         )

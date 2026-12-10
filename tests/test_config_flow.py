@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
@@ -268,3 +271,39 @@ async def test_options_refuse_credentials_for_another_account(
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "wrong_account"}
     assert config_entry.data[CONF_CLIENT_ID] == CLIENT_ID
+
+
+def placeholders_used(section: str, step: str) -> set[str]:
+    """Return the placeholders a form's English text uses."""
+    strings = json.loads(
+        (Path(__file__).parent.parent / "custom_components/monta/strings.json")
+        .read_text(encoding="utf-8"),
+    )
+    form = strings[section]["step"][step]
+    texts = [form.get("description", ""), *form.get("data_description", {}).values()]
+    return {name for text in texts for name in re.findall(r"{(\w+)}", text)}
+
+
+async def test_every_form_fills_in_its_placeholders(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_client: None,  # noqa: ARG001
+) -> None:
+    """A placeholder left unfilled shows up as raw {name} text in the dialog."""
+    await setup_account_entry(hass, config_entry)
+
+    forms = {
+        ("config", "user"): await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_USER},
+        ),
+        ("config", "reauth_confirm"): await config_entry.start_reauth_flow(hass),
+        ("options", "init"): await hass.config_entries.options.async_init(
+            config_entry.entry_id,
+        ),
+    }
+
+    for (section, step), result in forms.items():
+        assert result["step_id"] == step
+        used = placeholders_used(section, step)
+        assert used
+        assert used <= set(result["description_placeholders"] or {})

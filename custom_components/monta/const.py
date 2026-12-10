@@ -7,6 +7,9 @@ LOGGER: Logger = getLogger(__package__)
 
 DOMAIN = "monta"
 ATTRIBUTION = "Data provided by https://docs.public-api.monta.com"
+# Where API credentials are created. Passed to the flow forms as the
+# applications_url placeholder: hassfest refuses URLs in translations.
+APPLICATIONS_URL = "https://portal2.monta.app/applications"
 
 # Separate scan intervals for different data types
 CONF_SCAN_INTERVAL_CHARGE_POINTS = "scan_interval_charge_points"

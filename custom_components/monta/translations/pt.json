@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "description": "Para obter um token de acesso, tem de indicar um ID de cliente e um segredo de cliente. Pode criá-los no CPMS: https://portal2.monta.app/applications",
+        "description": "Para obter um token de acesso, tem de indicar um ID de cliente e um segredo de cliente. Pode criá-los no CPMS: {applications_url}",
         "data": {
           "client_id": "ID do cliente",
           "client_secret": "Segredo do cliente",
@@ -18,7 +18,7 @@
       },
       "reauth_confirm": {
         "title": "Autenticar novamente a Monta",
-        "description": "As credenciais de {name} já não são aceites. Crie ou copie um novo ID e segredo do cliente no CPMS: https://portal2.monta.app/applications",
+        "description": "As credenciais de {name} já não são aceites. Crie ou copie um novo ID e segredo do cliente no CPMS: {applications_url}",
         "data": {
           "client_id": "ID do cliente",
           "client_secret": "Segredo do cliente"
@@ -48,8 +48,8 @@
           "scan_interval_transactions": "Intervalo de Transações (segundos)"
         },
         "data_description": {
-          "client_id": "Seu ID de cliente da API Monta de https://portal2.monta.app/applications",
-          "client_secret": "Seu segredo de cliente da API Monta de https://portal2.monta.app/applications. Deixe em branco para manter o atual.",
+          "client_id": "Seu ID de cliente da API Monta de {applications_url}",
+          "client_secret": "Seu segredo de cliente da API Monta de {applications_url}. Deixe em branco para manter o atual.",
           "scan_interval_charge_points": "Com que frequência buscar dados dos pontos de carregamento. Recomendado: 120 segundos (Monta tem limite de 10 solicitações/min)",
           "scan_interval_wallet": "Com que frequência buscar dados da carteira. Recomendado: 600 segundos (10 minutos)",
           "scan_interval_transactions": "Com que frequência buscar dados de transações. Recomendado: 600 segundos (10 minutos)"
