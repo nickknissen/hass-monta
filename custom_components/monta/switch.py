@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 ENTITY_DESCRIPTIONS = (
     SwitchEntityDescription(
         key="charger",
-        name="Start/Stop",
+        translation_key="charger",
     ),
 )
 

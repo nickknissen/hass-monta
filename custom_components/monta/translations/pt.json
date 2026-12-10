@@ -139,6 +139,22 @@
       },
       "charge_energy": {
         "name": "Energia do Carregamento"
+      },
+      "wallet_amount": {
+        "name": "Carteira Pessoal"
+      },
+      "latest_wallet_transactions": {
+        "name": "Últimas Transações da Carteira"
+      }
+    },
+    "binary_sensor": {
+      "cable_plugged_in": {
+        "name": "Cabo Conectado"
+      }
+    },
+    "switch": {
+      "charger": {
+        "name": "Iniciar/Parar"
       }
     }
   }

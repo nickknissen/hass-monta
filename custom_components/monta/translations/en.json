@@ -139,6 +139,22 @@
       },
       "charge_energy": {
         "name": "Charge Energy"
+      },
+      "wallet_amount": {
+        "name": "Personal wallet"
+      },
+      "latest_wallet_transactions": {
+        "name": "Latest wallet transactions"
+      }
+    },
+    "binary_sensor": {
+      "cable_plugged_in": {
+        "name": "Cable Plugged In"
+      }
+    },
+    "switch": {
+      "charger": {
+        "name": "Start/Stop"
       }
     }
   }

@@ -5,14 +5,8 @@ from logging import Logger, getLogger
 
 LOGGER: Logger = getLogger(__package__)
 
-NAME = "Monta"
 DOMAIN = "monta"
-VERSION = "0.0.0"
 ATTRIBUTION = "Data provided by https://docs.public-api.monta.com"
-
-ATTR_CHARGE_POINTS = "charge_points"
-ATTR_WALLET = "wallet"
-ATTR_TRANSACTIONS = "transactions"
 
 # Separate scan intervals for different data types
 CONF_SCAN_INTERVAL_CHARGE_POINTS = "scan_interval_charge_points"
@@ -25,11 +19,8 @@ DEFAULT_SCAN_INTERVAL_TRANSACTIONS = (
     600  # Transactions update less frequently (10 minutes)
 )
 
-PREEMPTIVE_REFRESH_TTL_IN_SECONDS = 300
 STORAGE_KEY = "monta_auth"
 STORAGE_VERSION = 1
-STORAGE_ACCESS_EXPIRE_TIME = "access_expire_time"
-STORAGE_REFRESH_EXPIRE_TIME = "refresh_expire_time"
 
 
 class ChargerStatus(enum.StrEnum):

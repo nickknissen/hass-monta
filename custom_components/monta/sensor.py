@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
     from homeassistant.helpers.typing import StateType
-    from monta import ChargePoint, Wallet, WalletTransaction
+    from monta import ChargePoint, Wallet
 
 
 @dataclass
@@ -123,17 +123,6 @@ def wallet_credit_extra_attribute(data: Wallet) -> dict[str, Any] | None:
         return {"credit": data.balance.credit}
 
     return None
-
-
-def wallet_extra_attributes(data: list[WalletTransaction]) -> dict[str, Any]:
-    """Process extra attributes for the wallet (if available)."""
-    attributes = {}
-
-    if data:
-        # Convert WalletTransaction objects to dicts for Home Assistant attributes
-        attributes["transactions"] = [tx.to_dict() for tx in data]
-
-    return attributes
 
 
 CHARGE_POINT_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
@@ -218,7 +207,7 @@ CHARGE_POINT_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
 WALLET_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
     MontaSensorEntityDescription(  # pylint: disable=unexpected-keyword-arg
         key="wallet_amount",
-        name="Personal wallet",
+        translation_key="wallet_amount",
         icon="mdi:wallet",
         device_class=SensorDeviceClass.MONETARY,
         value_fn=lambda data: data.balance.amount if data.balance else None,
@@ -229,7 +218,7 @@ WALLET_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
 TRANSACTION_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
     MontaSensorEntityDescription(  # pylint: disable=unexpected-keyword-arg
         key="latest_wallet_transactions",
-        name="Latest wallet transactions",
+        translation_key="latest_wallet_transactions",
         icon="mdi:wallet-outline",
         value_fn=lambda data: data,
         extra_state_attributes_fn=None,
@@ -316,11 +305,6 @@ class MontaChargePointSensor(MontaEntity, SensorEntity):
         return self.entity_description.value_fn(charge_point)
 
     @property
-    def extra_attributes(self) -> None:
-        """Return extra attributes for the sensor."""
-        return None
-
-    @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return the state attributes."""
         if self.entity_description.extra_state_attributes_fn and (
@@ -405,11 +389,6 @@ class MontaWalletSensor(CoordinatorEntity[MontaWalletCoordinator], SensorEntity)
         return self.entity_description.value_fn(self.coordinator.data)
 
     @property
-    def extra_attributes(self) -> None:
-        """Return extra attributes for the sensor."""
-        return None
-
-    @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return the state attributes."""
         if (
@@ -453,11 +432,6 @@ class MontaTransactionsSensor(
         if not transactions:
             return None
         return transactions[0].state
-
-    @property
-    def extra_attributes(self) -> None:
-        """Return extra attributes for the sensor."""
-        return None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

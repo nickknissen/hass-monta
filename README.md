@@ -9,14 +9,31 @@
 
 _Integration to integrate with [monta][monta]._
 
-**This integration will set up the following platforms.**
+**This integration sets up the following entities.**
 
-Platform | Description
--- | --
-`binary_sensor` | Show something `True` or `False`.
-`sensor` | Show info from Monta API.
-`switch` | Switch something `True` or `False`.
-`services` | `start_charging` and `stop_charging``
+Each charger gets its own device with:
+
+Platform | Entity | Description
+-- | -- | --
+`binary_sensor` | Cable Plugged In | On while a cable is plugged into the charger.
+`switch` | Start/Stop | Starts or stops a charge. On while a charge session is open.
+`sensor` | Visibility | Whether the charger is public or private.
+`sensor` | Type | AC or DC.
+`sensor` | State | The charger's state, such as Available or Busy - Charging.
+`sensor` | Last Meter Reading | The charger's meter reading as Monta reports it (see [Energy dashboard](#energy-dashboard)).
+`sensor` | Meter Reading | The meter reading, including the charge in progress.
+`sensor` | Last Charge | The state of the latest charge. Its attributes hold the charge's details.
+`sensor` | Last Charge Cost | The cost of the latest charge.
+`sensor` | Charge Energy | The energy delivered by the current charge.
+
+The Monta account gets a device with:
+
+Platform | Entity | Description
+-- | -- | --
+`sensor` | Personal wallet | The wallet balance. The `credit` attribute holds the credit.
+`sensor` | Latest wallet transactions | The state of the latest wallet transaction. The `transactions` attribute lists the recent transactions.
+
+The integration also adds the `monta.start_charging` and `monta.stop_charging` services.
 
 ### Energy dashboard
 

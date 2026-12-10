@@ -26,7 +26,7 @@ _LOGGER = logging.getLogger(__name__)
 ENTITY_DESCRIPTIONS = (
     BinarySensorEntityDescription(
         key="cable_plugged_in",
-        name="Cable Plugged In",
+        translation_key="cable_plugged_in",
         device_class=BinarySensorDeviceClass.PLUG,
     ),
 )

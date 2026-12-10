@@ -139,6 +139,22 @@
       },
       "charge_energy": {
         "name": "Opladningsenergi"
+      },
+      "wallet_amount": {
+        "name": "Personlig tegnebog"
+      },
+      "latest_wallet_transactions": {
+        "name": "Seneste tegnebogstransaktioner"
+      }
+    },
+    "binary_sensor": {
+      "cable_plugged_in": {
+        "name": "Kabel tilsluttet"
+      }
+    },
+    "switch": {
+      "charger": {
+        "name": "Start/Stop"
       }
     }
   }
