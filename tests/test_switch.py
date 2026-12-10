@@ -35,7 +35,7 @@ def switch_for(state: ChargerStatus) -> MontaSwitch:
     return MontaSwitch(
         coordinator,
         MockConfigEntry(domain=DOMAIN),
-        SwitchEntityDescription(key="charger", name="Start/Stop"),
+        SwitchEntityDescription(key="charger", translation_key="charger"),
         CHARGE_POINT_ID,
     )
 
