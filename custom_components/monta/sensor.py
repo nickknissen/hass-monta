@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import (
+    RestoreSensor,
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
@@ -30,6 +31,7 @@ from .entity import (
     MontaEntity,
     account_device_info,
     account_unique_id,
+    async_track_charge_points,
     charge_point_unique_id,
 )
 
@@ -58,6 +60,9 @@ class MontaSensorEntityDescription(
     """Describes MontaSensor sensor entity."""
 
     unit_fn: Callable[[Any], str | None] | None = None
+    # The value is a cumulative meter that must never go down: see
+    # MontaMeterSensor.
+    never_decreases: bool = False
 
 
 def last_charge_state(data: ChargePoint) -> str | None:
@@ -89,13 +94,22 @@ def last_charge_extra_attributes(data: ChargePoint) -> dict[str, Any] | None:
 def charge_meter_reading(data: ChargePoint) -> float | None:
     """Process the meter reading, including the charge in progress.
 
-    lastMeterReadingKwh only refreshes once the cable is unplugged, so derive
-    the reading from the newest charge and fall back to the charge point's own
-    value when that charge carries no meter data.
+    lastMeterReadingKwh only refreshes once the cable is unplugged, so the
+    charges are read too: a charge's start reading plus what it has consumed
+    so far, or its end reading once it has one. Every one of these is a
+    reading of the same cumulative meter, so the highest is the latest. Taking
+    the highest, rather than whichever source the newest charge happens to
+    offer, keeps a charge without meter data, or a cycle that came back
+    without charges, from dropping the reading back to the stale
+    lastMeterReadingKwh.
     """
-    if data.charges and (start := data.charges[0].start_meter_kwh) is not None:
-        return start + (data.charges[0].consumed_kwh or 0)
-    return data.last_meter_reading_kwh
+    readings = [data.last_meter_reading_kwh]
+    for charge in data.charges:
+        readings.append(charge.end_meter_kwh)
+        if charge.start_meter_kwh is not None:
+            readings.append(charge.start_meter_kwh + (charge.consumed_kwh or 0))
+    known = [reading for reading in readings if reading is not None]
+    return max(known) if known else None
 
 
 def charge_consumed_kwh(data: ChargePoint) -> float | None:
@@ -186,6 +200,7 @@ CHARGE_POINT_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
         suggested_display_precision=3,
         value_fn=charge_meter_reading,
         extra_state_attributes_fn=None,
+        never_decreases=True,
     ),
     MontaSensorEntityDescription(  # pylint: disable=unexpected-keyword-arg
         key="charge_energy",
@@ -231,18 +246,24 @@ async def async_setup_entry(
     wallet_coordinator = coordinators["wallet"]
     transaction_coordinator = coordinators["transaction"]
 
-    for charge_point_id in charge_point_coordinator.data:
-        async_add_entities(
-            [
-                MontaChargePointSensor(
-                    charge_point_coordinator,
-                    entry,
-                    description,
-                    charge_point_id,
-                )
-                for description in CHARGE_POINT_ENTITY_DESCRIPTIONS
-            ],
-        )
+    async_track_charge_points(
+        entry,
+        charge_point_coordinator,
+        async_add_entities,
+        lambda charge_point_id: [
+            (
+                MontaMeterSensor
+                if description.never_decreases
+                else MontaChargePointSensor
+            )(
+                charge_point_coordinator,
+                entry,
+                description,
+                charge_point_id,
+            )
+            for description in CHARGE_POINT_ENTITY_DESCRIPTIONS
+        ],
+    )
 
     async_add_entities(
         [
@@ -282,17 +303,17 @@ class MontaChargePointSensor(MontaEntity, SensorEntity):
     def native_unit_of_measurement(self) -> str | None:
         """Return the unit of measurement of the sensor."""
         if self.entity_description.unit_fn:
-            return self.entity_description.unit_fn(
-                self.coordinator.data[self.charge_point_id],
-            )
+            if (charge_point := self.charge_point) is None:
+                return None
+            return self.entity_description.unit_fn(charge_point)
         return self.entity_description.native_unit_of_measurement
 
     @property
     def native_value(self) -> StateType:
         """Return the state."""
-        return self.entity_description.value_fn(
-            self.coordinator.data[self.charge_point_id],
-        )
+        if (charge_point := self.charge_point) is None:
+            return None
+        return self.entity_description.value_fn(charge_point)
 
     @property
     def extra_attributes(self) -> None:
@@ -302,11 +323,46 @@ class MontaChargePointSensor(MontaEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return the state attributes."""
-        if self.entity_description.extra_state_attributes_fn:
-            return self.entity_description.extra_state_attributes_fn(
-                self.coordinator.data[self.charge_point_id],
-            )
+        if self.entity_description.extra_state_attributes_fn and (
+            charge_point := self.charge_point
+        ):
+            return self.entity_description.extra_state_attributes_fn(charge_point)
         return None
+
+
+class MontaMeterSensor(MontaChargePointSensor, RestoreSensor):
+    """A cumulative meter reading that never goes down.
+
+    The sensor is total_increasing, and Home Assistant takes any drop in such
+    a sensor for a meter reset: it then counts everything after it again, and
+    the Energy dashboard overstates what was charged. A lower reading from
+    Monta is therefore held at the highest one reported so far, which is also
+    restored across restarts, so a stale value after a restart cannot slip in
+    a drop either.
+    """
+
+    _highest: float | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the highest reading reported before the restart."""
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_sensor_data()) is None:
+            return
+        try:
+            self._highest = float(last.native_value)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return
+
+    @property
+    def native_value(self) -> StateType:
+        """Return the reading, never below one already reported."""
+        reading = super().native_value
+        if not isinstance(reading, int | float):
+            return self._highest
+        if self._highest is not None and reading < self._highest:
+            return self._highest
+        self._highest = float(reading)
+        return reading
 
 
 class MontaWalletSensor(CoordinatorEntity[MontaWalletCoordinator], SensorEntity):
@@ -340,7 +396,12 @@ class MontaWalletSensor(CoordinatorEntity[MontaWalletCoordinator], SensorEntity)
 
     @property
     def native_value(self) -> StateType:
-        """Return the state."""
+        """Return the state.
+
+        The wallet is not needed to set up, so it may not have loaded yet.
+        """
+        if self.coordinator.data is None:
+            return None
         return self.entity_description.value_fn(self.coordinator.data)
 
     @property
@@ -351,7 +412,10 @@ class MontaWalletSensor(CoordinatorEntity[MontaWalletCoordinator], SensorEntity)
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return the state attributes."""
-        if self.entity_description.extra_state_attributes_fn:
+        if (
+            self.entity_description.extra_state_attributes_fn
+            and self.coordinator.data is not None
+        ):
             return self.entity_description.extra_state_attributes_fn(
                 self.coordinator.data,
             )

@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.helpers import entity_registry as er
 from monta import MontaApiClientAuthenticationError
-from monta.models import TokenResponse
+from monta.models import Charge, ChargePoint, TokenResponse, Wallet
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.monta.const import DOMAIN
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 CLIENT_ID = "client-id"
 CLIENT_SECRET = "client-secret"
@@ -27,11 +32,18 @@ class FakeMontaClient:
     """
 
     def __init__(self) -> None:
-        """Initialize with tokens the API accepts."""
+        """Initialize with tokens the API accepts and an empty account."""
         self.tokens_accepted = True
         self.credentials_accepted = True
         self.authenticate_calls = 0
         self.request_calls = 0
+        # What the account holds. Tests change these between refreshes.
+        self.charge_points: dict[int, ChargePoint] = {}
+        self.charges: list[Charge] = []
+        self.wallet_error: Exception | None = None
+        self.command_error: Exception | None = None
+        self.started: list[int] = []
+        self.stopped: list[int] = []
 
     def expire_tokens(self) -> None:
         """Make the API reject the tokens the client holds."""
@@ -52,24 +64,114 @@ class FakeMontaClient:
     async def async_get_all_charge_points(
         self, per_page: int = 100,  # noqa: ARG002
     ) -> dict[int, Any]:
-        """Return no charge points, which keeps the platforms out of it."""
+        """Return the account's charge points, as fresh objects like the API."""
         self._request()
-        return {}
+        return copy.deepcopy(self.charge_points)
 
-    async def async_get_charges(self, *args: Any, **kwargs: Any) -> list[Any]:  # noqa: ANN401, ARG002
-        """Return no charges."""
+    async def async_get_charges(
+        self,
+        charge_point_id: int | None = None,
+        **_: Any,  # noqa: ANN401
+    ) -> list[Charge]:
+        """Return the charges, newest first, optionally for one charge point."""
         self._request()
-        return []
+        return [
+            copy.deepcopy(charge)
+            for charge in sorted(self.charges, key=lambda c: c.id, reverse=True)
+            if charge_point_id is None or charge.charge_point_id == charge_point_id
+        ]
+
+    async def async_start_charge(self, charge_point_id: int) -> Charge:
+        """Start a charge, unless the test made commands fail."""
+        self._request()
+        if self.command_error is not None:
+            raise self.command_error
+        self.started.append(charge_point_id)
+        return make_charge(999, charge_point_id, "starting")
+
+    async def async_stop_charge(self, charge_id: int) -> Charge:
+        """Stop a charge, unless the test made commands fail."""
+        self._request()
+        if self.command_error is not None:
+            raise self.command_error
+        self.stopped.append(charge_id)
+        return make_charge(charge_id, 0, "stopping")
 
     async def async_get_personal_wallet(self) -> Any:  # noqa: ANN401
-        """Return a wallet."""
+        """Return a wallet, unless the test made the wallet fail."""
         self._request()
-        return object()
+        if self.wallet_error is not None:
+            raise self.wallet_error
+        return Wallet(id=1, owner_type="user", balance=None, currency=None)
 
     async def async_get_wallet_transactions(self) -> list[Any]:
         """Return no transactions."""
         self._request()
         return []
+
+
+def make_charge_point(
+    charge_point_id: int,
+    state: str = "available",
+    last_meter_reading_kwh: float | None = None,
+) -> ChargePoint:
+    """Return a charge point as the API would describe it."""
+    now = datetime.now(UTC)
+    return ChargePoint(
+        id=charge_point_id,
+        visibility="private",
+        created_at=now,
+        updated_at=now,
+        location=None,  # type: ignore[arg-type]
+        connectors=[],
+        name=f"Charger {charge_point_id}",
+        state=state,
+        last_meter_reading_kwh=last_meter_reading_kwh,
+    )
+
+
+def make_charge(  # noqa: PLR0913
+    charge_id: int,
+    charge_point_id: int,
+    state: str,
+    *,
+    start_meter_kwh: float | None = None,
+    consumed_kwh: float | None = None,
+    end_meter_kwh: float | None = None,
+) -> Charge:
+    """Return a charge as the API would describe it."""
+    return Charge(
+        id=charge_id,
+        charge_point_id=charge_point_id,
+        state=state,
+        human_readable_id=str(charge_id),
+        start_meter_kwh=start_meter_kwh,
+        consumed_kwh=consumed_kwh,
+        end_meter_kwh=end_meter_kwh,
+    )
+
+
+def entity_id_for(
+    hass: HomeAssistant, platform: str, entry: MockConfigEntry, suffix: str,
+) -> str | None:
+    """Return the entity id registered under the entry-scoped unique id."""
+    return er.async_get(hass).async_get_entity_id(
+        platform, DOMAIN, f"{entry.entry_id}_{suffix}",
+    )
+
+
+async def setup_entry(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Set up a config entry and wait for it to settle."""
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def refresh(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Poll the charge points once, as the scheduled update would."""
+    coordinator = hass.data[DOMAIN][entry.entry_id]["charge_point"]
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
 
 
 def token_response() -> TokenResponse:
@@ -105,11 +207,25 @@ def clients() -> list[FakeMontaClient]:
 
 
 @pytest.fixture
-def mock_client(clients: list[FakeMontaClient]):  # noqa: ANN201
+def initial_charge_points() -> dict[int, ChargePoint]:
+    """Return the charge points the account holds when it is set up.
+
+    Empty by default, which keeps the platforms out of it; a test module
+    overrides this fixture to start with chargers.
+    """
+    return {}
+
+
+@pytest.fixture
+def mock_client(  # noqa: ANN201
+    clients: list[FakeMontaClient],
+    initial_charge_points: dict[int, ChargePoint],
+):
     """Patch in the fake client and record each one built."""
 
     def build(**_: Any) -> FakeMontaClient:
         client = FakeMontaClient()
+        client.charge_points = copy.deepcopy(initial_charge_points)
         clients.append(client)
         return client
 

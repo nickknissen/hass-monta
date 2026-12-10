@@ -7,7 +7,9 @@ from datetime import timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, TypeVar
 
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.core import callback
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from monta import (
     MontaApiClient,
@@ -17,13 +19,19 @@ from monta import (
 )
 from monta.models import Charge, ChargePoint, ChargeState, Wallet, WalletTransaction
 
-from .const import DOMAIN, LOGGER
+from .const import (
+    CHARGER_SESSION_OPEN_STATES,
+    CHARGER_UNREACHABLE_STATES,
+    DOMAIN,
+    LOGGER,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
+    from datetime import datetime
 
     from homeassistant.config_entries import ConfigEntry
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 
 # Latest charges fetched per update cycle, across all charge points.
 CHARGES_PER_UPDATE = 100
@@ -32,6 +40,9 @@ CHARGES_PER_UPDATE = 100
 # change after these comes from a new charge, which by having a newer id is
 # guaranteed to appear in the bulk batch.
 CHARGE_TERMINAL_STATES = {ChargeState.STOPPED.value, ChargeState.COMPLETED.value}
+
+# How long Monta takes to report a charge that was just started or stopped.
+COMMAND_CONFIRM_DELAY = timedelta(seconds=15)
 
 _DataT = TypeVar("_DataT")
 _T = TypeVar("_T")
@@ -162,6 +173,7 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
     ) -> None:
         """Initialize."""
         self._backfilled_charge_points: set[int] = set()
+        self._cancel_confirm_refresh: CALLBACK_TYPE | None = None
         super().__init__(
             hass=hass,
             entry=entry,
@@ -246,25 +258,108 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
             return self.data[charge_point_id].charges
         return []
 
+    async def _async_call_action(
+        self,
+        action: Callable[[], Coroutine[Any, Any, _T]],
+    ) -> _T:
+        """Run an API call on behalf of a user action, such as a switch.
+
+        UpdateFailed and ConfigEntryAuthFailed only mean something to Home
+        Assistant inside a coordinator refresh; raised from an action they
+        surface as an unexplained error and never start reauthentication.
+        Actions therefore get a HomeAssistantError carrying the reason, and
+        refused credentials start the reauth flow here.
+        """
+        try:
+            return await self._async_call_api(action)
+        except ConfigEntryAuthFailed as exception:
+            self.config_entry.async_start_reauth(self.hass)
+            msg = "Monta no longer accepts the configured credentials"
+            raise HomeAssistantError(msg) from exception
+        except UpdateFailed as exception:
+            raise HomeAssistantError(str(exception)) from exception
+
+    @callback
+    def async_schedule_confirm_refresh(self) -> None:
+        """Refresh once Monta has had time to report a start or stop.
+
+        Refreshing straight after the command would mostly fetch the state
+        from before it, and the next scheduled poll can be minutes away.
+        """
+        if self._cancel_confirm_refresh is not None:
+            self._cancel_confirm_refresh()
+
+        async def _async_refresh(_now: datetime) -> None:
+            self._cancel_confirm_refresh = None
+            await self.async_request_refresh()
+
+        self._cancel_confirm_refresh = async_call_later(
+            self.hass, COMMAND_CONFIRM_DELAY, _async_refresh,
+        )
+
+    @callback
+    def async_cancel_confirm_refresh(self) -> None:
+        """Drop a pending confirmation refresh, as on unload."""
+        if self._cancel_confirm_refresh is not None:
+            self._cancel_confirm_refresh()
+            self._cancel_confirm_refresh = None
+
+    def charge_point_state(self, charge_point_id: int) -> str:
+        """Return the last known state of a charge point."""
+        if not self.data or charge_point_id not in self.data:
+            msg = f"Charge point {charge_point_id} not found"
+            raise HomeAssistantError(msg)
+        return self.data[charge_point_id].state
+
     async def async_start_charge(self, charge_point_id: int) -> Charge:
-        """Start a charge."""
-        return await self._async_call_api(
+        """Start a charge, unless the charge point cannot take one."""
+        state = self.charge_point_state(charge_point_id)
+        if state in CHARGER_SESSION_OPEN_STATES:
+            msg = (
+                f"Cannot start charging: charge point {charge_point_id} "
+                f"already has a charge session ({state})"
+            )
+            raise HomeAssistantError(msg)
+        if state in CHARGER_UNREACHABLE_STATES:
+            msg = (
+                f"Cannot start charging: charge point {charge_point_id} "
+                f"is {state}"
+            )
+            raise HomeAssistantError(msg)
+        return await self._async_call_action(
             partial(self.client.async_start_charge, charge_point_id),
         )
 
     async def async_stop_charge(self, charge_point_id: int) -> Charge:
-        """Stop a charge."""
-        return await self._async_call_api(
-            partial(self._async_stop_latest_charge, charge_point_id),
+        """Stop the charge the charge point has open."""
+        self.charge_point_state(charge_point_id)
+        return await self._async_call_action(
+            partial(self._async_stop_open_charge, charge_point_id),
         )
 
-    async def _async_stop_latest_charge(self, charge_point_id: int) -> Charge:
-        """Stop whichever charge the charge point is running."""
+    async def _async_stop_open_charge(self, charge_point_id: int) -> Charge:
+        """Stop the newest charge that has not finished yet.
+
+        The newest charge is not necessarily open: once a session ends it
+        stays the newest until the next one starts, and asking Monta to stop
+        it again only earns an error.
+        """
         charges = await self.client.async_get_charges(charge_point_id)
-        if not charges:
-            msg = f"No active charges found for charge point {charge_point_id}"
-            raise UpdateFailed(msg)
-        return await self.client.async_stop_charge(charges[0].id)
+        open_charge = next(
+            (
+                charge
+                for charge in charges
+                if charge.state not in CHARGE_TERMINAL_STATES
+            ),
+            None,
+        )
+        if open_charge is None:
+            msg = (
+                f"Cannot stop charging: charge point {charge_point_id} "
+                "has no open charge"
+            )
+            raise HomeAssistantError(msg)
+        return await self.client.async_stop_charge(open_charge.id)
 
 
 class MontaWalletCoordinator(MontaCoordinator[Wallet]):
