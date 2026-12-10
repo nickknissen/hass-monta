@@ -1,7 +1,7 @@
 # The contents of this file is based on https://github.com/home-assistant/core/blob/dev/pyproject.toml
 
 # The oldest Python the minimum Home Assistant in hacs.json runs on.
-target-version = "py313"
+target-version = "py314"
 
 [lint]
 select = [

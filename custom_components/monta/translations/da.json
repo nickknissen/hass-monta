@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "description": "For at få adgang til vores endpoints skal du angive et klient-ID og en klienthemmelighed. Du kan oprette dem i CPMS: https://portal2.monta.app/",
+        "description": "For at få adgang til vores endpoints skal du angive et klient-ID og en klienthemmelighed. Du kan oprette dem i CPMS: {applications_url}",
         "data": {
           "client_id": "Klient-ID",
           "client_secret": "Klienthemmelighed",
@@ -18,7 +18,7 @@
       },
       "reauth_confirm": {
         "title": "Godkend Monta igen",
-        "description": "Loginoplysningerne for {name} accepteres ikke længere. Opret eller kopier et nyt klient-ID og en ny klienthemmelighed i CPMS: https://portal2.monta.app/applications",
+        "description": "Loginoplysningerne for {name} accepteres ikke længere. Opret eller kopier et nyt klient-ID og en ny klienthemmelighed i CPMS: {applications_url}",
         "data": {
           "client_id": "Klient-ID",
           "client_secret": "Klienthemmelighed"
@@ -48,8 +48,8 @@
           "scan_interval_transactions": "Transaktioner skanningsinterval (sekunder)"
         },
         "data_description": {
-          "client_id": "Dit Monta API klient-ID fra https://portal2.monta.app/applications",
-          "client_secret": "Din Monta API klienthemmelighed fra https://portal2.monta.app/applications. Lad feltet stå tomt for at beholde den nuværende.",
+          "client_id": "Dit Monta API klient-ID fra {applications_url}",
+          "client_secret": "Din Monta API klienthemmelighed fra {applications_url}. Lad feltet stå tomt for at beholde den nuværende.",
           "scan_interval_charge_points": "Hvor ofte ladepunktsdata skal hentes. Anbefalet: 120 sekunder (Monta har en grænse på 10 anmodninger/min)",
           "scan_interval_wallet": "Hvor ofte tegnebogsdata skal hentes. Anbefalet: 600 sekunder (10 minutter)",
           "scan_interval_transactions": "Hvor ofte transaktionsdata skal hentes. Anbefalet: 600 sekunder (10 minutter)"

@@ -17,6 +17,7 @@ from monta import (
 )
 
 from .const import (
+    APPLICATIONS_URL,
     CONF_SCAN_INTERVAL_CHARGE_POINTS,
     CONF_SCAN_INTERVAL_TRANSACTIONS,
     CONF_SCAN_INTERVAL_WALLET,
@@ -175,7 +176,7 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self,
         user_input: dict | None = None,
-    ) -> config_entries.FlowResult:
+    ) -> config_entries.ConfigFlowResult:
         """Handle a flow initialized by the user."""
         _errors = {}
         if user_input is not None:
@@ -214,12 +215,13 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=build_schema(user_input or {}),
             errors=_errors,
+            description_placeholders={"applications_url": APPLICATIONS_URL},
         )
 
     async def async_step_reauth(
         self,
         _entry_data: Mapping[str, Any],
-    ) -> config_entries.FlowResult:
+    ) -> config_entries.ConfigFlowResult:
         """Handle credentials the API has stopped accepting.
 
         Reached whenever a coordinator turns a 401 into ConfigEntryAuthFailed,
@@ -230,7 +232,7 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_reauth_confirm(
         self,
         user_input: dict | None = None,
-    ) -> config_entries.FlowResult:
+    ) -> config_entries.ConfigFlowResult:
         """Ask for working credentials and put them on the existing entry."""
         entry = self._get_reauth_entry()
         _errors = {}
@@ -274,6 +276,10 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 {CONF_CLIENT_ID: entry.data.get(CONF_CLIENT_ID)},
             ),
             errors=_errors,
+            description_placeholders={
+                "name": entry.title,
+                "applications_url": APPLICATIONS_URL,
+            },
         )
 
     @staticmethod
@@ -290,7 +296,7 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
     async def async_step_init(
         self,
         user_input: dict | None = None,
-    ) -> config_entries.FlowResult:
+    ) -> config_entries.ConfigFlowResult:
         """Manage the options."""
         _errors = {}
         if user_input is not None:
@@ -409,4 +415,5 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
             step_id="init",
             data_schema=build_schema(defaults, secret_required=False),
             errors=_errors,
+            description_placeholders={"applications_url": APPLICATIONS_URL},
         )
