@@ -14,18 +14,11 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from custom_components.monta.const import DOMAIN
 
-from .conftest import CLIENT_ID, CLIENT_SECRET, token_response
+from .conftest import CLIENT_ID, CLIENT_SECRET, setup_entry, token_response
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
     from pytest_homeassistant.common import MockConfigEntry
-
-
-@pytest.fixture(autouse=True)
-def no_platforms():  # noqa: ANN201
-    """Keep the entities out of these tests, they are about the flows."""
-    with patch("custom_components.monta.PLATFORMS", []):
-        yield
 
 
 INTERVALS = {
@@ -33,6 +26,13 @@ INTERVALS = {
     "scan_interval_wallet": 600,
     "scan_interval_transactions": 600,
 }
+
+
+@pytest.fixture(autouse=True)
+def no_platforms():  # noqa: ANN201
+    """Keep the entities out of these tests, they are about the flows."""
+    with patch("custom_components.monta.PLATFORMS", []):
+        yield
 
 
 def suggested_values(result: dict) -> dict:
@@ -45,11 +45,53 @@ def suggested_values(result: dict) -> dict:
     return values
 
 
-async def setup_entry(hass: HomeAssistant, entry: MockConfigEntry) -> None:
-    """Set up a config entry and wait for it to settle."""
+async def setup_account_entry(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Set up the entry as one added after it carried the account's id."""
     entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, unique_id="user-1")
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+
+
+def credentials_belong_to(mock_credential_check: MagicMock, user_id: str) -> None:
+    """Make the credential check report the given Monta user."""
+    token = token_response()
+    token.user_id = user_id
+    mock_credential_check.return_value.async_request_token.return_value = token
+
+
+async def start_user_flow(hass: HomeAssistant, client_id: str = CLIENT_ID) -> dict:
+    """Fill in the form for adding an account."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER},
+    )
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_CLIENT_ID: client_id, CONF_CLIENT_SECRET: CLIENT_SECRET, **INTERVALS},
+    )
+
+
+async def reauthenticate(hass: HomeAssistant, entry: MockConfigEntry) -> dict:
+    """Run reauthentication with new credentials to completion."""
+    result = await entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_CLIENT_ID: "new-id", CONF_CLIENT_SECRET: "new-secret"},
+    )
+    await hass.async_block_till_done()
+    return result
+
+
+async def save_options(
+    hass: HomeAssistant, entry: MockConfigEntry, credentials: dict,
+) -> dict:
+    """Submit the options form with the given credentials fields."""
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**credentials, **INTERVALS},
+    )
+    await hass.async_block_till_done()
+    return result
 
 
 async def test_options_form_does_not_send_the_secret_to_the_browser(
@@ -83,29 +125,15 @@ async def test_options_keep_the_stored_secret_when_left_blank(
     """
     await setup_entry(hass, config_entry)
 
-    result = await hass.config_entries.options.async_init(config_entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {CONF_CLIENT_ID: CLIENT_ID, **blank, **INTERVALS},
+    result = await save_options(
+        hass, config_entry, {CONF_CLIENT_ID: CLIENT_ID, **blank},
     )
-    await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert config_entry.data[CONF_CLIENT_SECRET] == CLIENT_SECRET
     assert config_entry.options["scan_interval_charge_points"] == 300
     assert CONF_CLIENT_SECRET not in config_entry.options
     mock_credential_check.assert_not_called()
-
-
-async def start_user_flow(hass: HomeAssistant, client_id: str = CLIENT_ID) -> dict:
-    """Fill in the form for adding an account."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": SOURCE_USER},
-    )
-    return await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {CONF_CLIENT_ID: client_id, CONF_CLIENT_SECRET: CLIENT_SECRET, **INTERVALS},
-    )
 
 
 async def test_checking_credentials_uses_the_shared_http_session(
@@ -122,10 +150,15 @@ async def test_checking_credentials_uses_the_shared_http_session(
     await start_user_flow(hass)
     await setup_entry(hass, config_entry)
     await reauthenticate(hass, config_entry)
+    await save_options(
+        hass,
+        config_entry,
+        {CONF_CLIENT_ID: "newer-id", CONF_CLIENT_SECRET: "newer-secret"},
+    )
 
     shared = async_get_clientsession(hass)
     sessions = [call.kwargs["session"] for call in mock_credential_check.call_args_list]
-    assert len(sessions) == 2
+    assert len(sessions) == 3
     assert all(session is shared for session in sessions)
 
 
@@ -149,8 +182,7 @@ async def test_the_same_account_cannot_be_added_twice(
     mock_credential_check: MagicMock,  # noqa: ARG001
 ) -> None:
     """A second entry for one account would duplicate every entity."""
-    config_entry.add_to_hass(hass)
-    hass.config_entries.async_update_entry(config_entry, unique_id="user-1")
+    await setup_account_entry(hass, config_entry)
 
     result = await start_user_flow(hass, client_id="another-api-client")
 
@@ -179,24 +211,6 @@ async def test_an_entry_from_before_unique_ids_still_blocks_its_client_id(
     assert result["reason"] == "already_configured"
 
 
-def credentials_belong_to(mock_credential_check: MagicMock, user_id: str) -> None:
-    """Make the credential check report the given Monta user."""
-    token = token_response()
-    token.user_id = user_id
-    mock_credential_check.return_value.async_request_token.return_value = token
-
-
-async def reauthenticate(hass: HomeAssistant, entry: MockConfigEntry) -> dict:
-    """Run reauthentication with new credentials to completion."""
-    result = await entry.start_reauth_flow(hass)
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {CONF_CLIENT_ID: "new-id", CONF_CLIENT_SECRET: "new-secret"},
-    )
-    await hass.async_block_till_done()
-    return result
-
-
 async def test_reauth_refuses_credentials_for_another_account(
     hass: HomeAssistant,
     config_entry: MockConfigEntry,
@@ -204,10 +218,7 @@ async def test_reauth_refuses_credentials_for_another_account(
     mock_credential_check: MagicMock,
 ) -> None:
     """Reauthenticating must not quietly turn the entry into another account."""
-    config_entry.add_to_hass(hass)
-    hass.config_entries.async_update_entry(config_entry, unique_id="user-1")
-    await hass.config_entries.async_setup(config_entry.entry_id)
-    await hass.async_block_till_done()
+    await setup_account_entry(hass, config_entry)
     credentials_belong_to(mock_credential_check, "user-2")
 
     result = await reauthenticate(hass, config_entry)
@@ -245,16 +256,13 @@ async def test_options_refuse_credentials_for_another_account(
     mock_credential_check: MagicMock,
 ) -> None:
     """New credentials in the options must still belong to the entry's account."""
-    config_entry.add_to_hass(hass)
-    hass.config_entries.async_update_entry(config_entry, unique_id="user-1")
-    await hass.config_entries.async_setup(config_entry.entry_id)
-    await hass.async_block_till_done()
+    await setup_account_entry(hass, config_entry)
     credentials_belong_to(mock_credential_check, "user-2")
 
-    result = await hass.config_entries.options.async_init(config_entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {CONF_CLIENT_ID: "new-id", CONF_CLIENT_SECRET: "new-secret", **INTERVALS},
+    result = await save_options(
+        hass,
+        config_entry,
+        {CONF_CLIENT_ID: "new-id", CONF_CLIENT_SECRET: "new-secret"},
     )
 
     assert result["type"] is FlowResultType.FORM

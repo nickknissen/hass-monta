@@ -185,9 +185,10 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 {CONF_CLIENT_ID: user_input[CONF_CLIENT_ID]},
             )
             try:
-                response = await self._test_credentials(
-                    client_id=user_input[CONF_CLIENT_ID],
-                    client_secret=user_input[CONF_CLIENT_SECRET],
+                response = await async_check_credentials(
+                    self.hass,
+                    user_input[CONF_CLIENT_ID],
+                    user_input[CONF_CLIENT_SECRET],
                 )
             except MontaApiClientAuthenticationError as exception:
                 LOGGER.warning(exception)
@@ -235,9 +236,10 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         _errors = {}
         if user_input is not None:
             try:
-                response = await self._test_credentials(
-                    client_id=user_input[CONF_CLIENT_ID],
-                    client_secret=user_input[CONF_CLIENT_SECRET],
+                response = await async_check_credentials(
+                    self.hass,
+                    user_input[CONF_CLIENT_ID],
+                    user_input[CONF_CLIENT_SECRET],
                 )
             except MontaApiClientAuthenticationError as exception:
                 LOGGER.warning(exception)
@@ -281,12 +283,6 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         """Get the options flow for this handler."""
         return MontaOptionsFlowHandler()
 
-    async def _test_credentials(
-        self, client_id: str, client_secret: str,
-    ) -> TokenResponse:
-        """Validate credentials."""
-        return await async_check_credentials(self.hass, client_id, client_secret)
-
 
 class MontaOptionsFlowHandler(config_entries.OptionsFlow):
     """Handle options flow for Monta."""
@@ -311,9 +307,8 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
             unique_id = self.config_entry.unique_id
             if credentials_changed:
                 try:
-                    response = await self._test_credentials(
-                        client_id=client_id,
-                        client_secret=client_secret,
+                    response = await async_check_credentials(
+                        self.hass, client_id, client_secret,
                     )
                 except MontaApiClientAuthenticationError as exception:
                     LOGGER.warning(exception)
@@ -329,9 +324,10 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
                         self.config_entry, response.user_id,
                     ):
                         _errors["base"] = "wrong_account"
-                    unique_id = account_unique_id(
-                        self.hass, self.config_entry, response.user_id,
-                    )
+                    else:
+                        unique_id = account_unique_id(
+                            self.hass, self.config_entry, response.user_id,
+                        )
 
             if not _errors:
                 if credentials_changed:
@@ -414,9 +410,3 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
             data_schema=build_schema(defaults, secret_required=False),
             errors=_errors,
         )
-
-    async def _test_credentials(
-        self, client_id: str, client_secret: str,
-    ) -> TokenResponse:
-        """Validate credentials."""
-        return await async_check_credentials(self.hass, client_id, client_secret)
