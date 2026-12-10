@@ -8,7 +8,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_CLIENT_ID, CONF_CLIENT_SECRET
 from homeassistant.helpers import selector
-from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from monta import (
     MontaApiClient,
     MontaApiClientAuthenticationError,
@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from typing import Any
 
+    from homeassistant.core import HomeAssistant
     from monta.models import TokenResponse
 
 
@@ -52,8 +53,15 @@ def build_credentials_schema(defaults: dict) -> vol.Schema:
     )
 
 
-def build_schema(defaults: dict) -> vol.Schema:
-    """Build the configuration schema with provided defaults."""
+def build_schema(defaults: dict, *, secret_required: bool = True) -> vol.Schema:
+    """Build the configuration schema with provided defaults.
+
+    The client secret never gets a default: defaults are part of the schema
+    the frontend receives, so a stored secret would be sent to the browser.
+    Where a secret is already stored the field is optional instead, and
+    leaving it blank keeps the stored one.
+    """
+    secret = vol.Required if secret_required else vol.Optional
     return vol.Schema(
         {
             vol.Required(
@@ -62,10 +70,7 @@ def build_schema(defaults: dict) -> vol.Schema:
             ): selector.TextSelector(
                 selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT),
             ),
-            vol.Required(
-                CONF_CLIENT_SECRET,
-                default=defaults.get(CONF_CLIENT_SECRET),
-            ): selector.TextSelector(
+            secret(CONF_CLIENT_SECRET): selector.TextSelector(
                 selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD),
             ),
             vol.Optional(
@@ -114,6 +119,54 @@ def build_schema(defaults: dict) -> vol.Schema:
     )
 
 
+async def async_check_credentials(
+    hass: HomeAssistant, client_id: str, client_secret: str,
+) -> TokenResponse:
+    """Request a token with the credentials, raising if Monta refuses them.
+
+    The client gets no token storage, so the check cannot touch the tokens
+    cached for an existing entry, which still belong to its old credentials.
+    That also makes Home Assistant's shared HTTP session safe to borrow; a
+    session of its own would stay open until Home Assistant stops.
+    """
+    client = MontaApiClient(
+        client_id=client_id,
+        client_secret=client_secret,
+        session=async_get_clientsession(hass),
+    )
+    return await client.async_request_token()
+
+
+def belongs_to_another_account(
+    entry: config_entries.ConfigEntry, user_id: str | None,
+) -> bool:
+    """Return whether credentials for user_id are for another Monta account.
+
+    An entry added before entries carried a unique id has nothing to compare
+    against, and neither do credentials whose token names no user.
+    """
+    return (
+        entry.unique_id is not None
+        and user_id is not None
+        and user_id != entry.unique_id
+    )
+
+
+def account_unique_id(
+    hass: HomeAssistant, entry: config_entries.ConfigEntry, user_id: str | None,
+) -> str | None:
+    """Return the unique id the entry has once it holds credentials for user_id.
+
+    An entry without one takes the account's, unless another entry holds it
+    already: two entries must not share a unique id.
+    """
+    if entry.unique_id is not None or user_id is None:
+        return entry.unique_id
+    if hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, user_id):
+        return None
+    return user_id
+
+
 class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     """Config flow for Monta."""
 
@@ -126,10 +179,16 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         """Handle a flow initialized by the user."""
         _errors = {}
         if user_input is not None:
+            # Entries added before they carried a unique id can only be
+            # recognised by their client id.
+            self._async_abort_entries_match(
+                {CONF_CLIENT_ID: user_input[CONF_CLIENT_ID]},
+            )
             try:
-                response = await self._test_credentials(
-                    client_id=user_input[CONF_CLIENT_ID],
-                    client_secret=user_input[CONF_CLIENT_SECRET],
+                response = await async_check_credentials(
+                    self.hass,
+                    user_input[CONF_CLIENT_ID],
+                    user_input[CONF_CLIENT_SECRET],
                 )
             except MontaApiClientAuthenticationError as exception:
                 LOGGER.warning(exception)
@@ -141,6 +200,11 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 LOGGER.exception(exception)
                 _errors["base"] = "unknown"
             else:
+                # A second entry for the same account would duplicate every
+                # entity, whichever API client it was added with.
+                if response.user_id is not None:
+                    await self.async_set_unique_id(response.user_id)
+                    self._abort_if_unique_id_configured()
                 return self.async_create_entry(
                     title=f"Monta account {response.user_id}",
                     data=user_input,
@@ -172,9 +236,10 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         _errors = {}
         if user_input is not None:
             try:
-                await self._test_credentials(
-                    client_id=user_input[CONF_CLIENT_ID],
-                    client_secret=user_input[CONF_CLIENT_SECRET],
+                response = await async_check_credentials(
+                    self.hass,
+                    user_input[CONF_CLIENT_ID],
+                    user_input[CONF_CLIENT_SECRET],
                 )
             except MontaApiClientAuthenticationError as exception:
                 LOGGER.warning(exception)
@@ -186,6 +251,8 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 LOGGER.exception(exception)
                 _errors["base"] = "unknown"
             else:
+                if belongs_to_another_account(entry, response.user_id):
+                    return self.async_abort(reason="wrong_account")
                 # Whatever is cached was minted for the old credentials.
                 await async_get_token_store(
                     self.hass, entry.entry_id,
@@ -195,6 +262,9 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 # that went bad, not the client id and secret.
                 return self.async_update_reload_and_abort(
                     entry,
+                    unique_id=account_unique_id(
+                        self.hass, entry, response.user_id,
+                    ),
                     data_updates=user_input,
                 )
 
@@ -213,19 +283,6 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         """Get the options flow for this handler."""
         return MontaOptionsFlowHandler()
 
-    async def _test_credentials(
-        self, client_id: str, client_secret: str,
-    ) -> TokenResponse:
-        """Validate credentials."""
-        # No token storage: requesting a token here must not touch the tokens
-        # cached for an existing entry.
-        client = MontaApiClient(
-            client_id=client_id,
-            client_secret=client_secret,
-            session=async_create_clientsession(self.hass),
-        )
-        return await client.async_request_token()
-
 
 class MontaOptionsFlowHandler(config_entries.OptionsFlow):
     """Handle options flow for Monta."""
@@ -237,17 +294,21 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
         """Manage the options."""
         _errors = {}
         if user_input is not None:
-            credentials_changed = user_input.get(
-                CONF_CLIENT_ID,
-            ) != self.config_entry.data.get(CONF_CLIENT_ID) or user_input.get(
+            client_id = user_input[CONF_CLIENT_ID]
+            # The form never shows the stored secret, so a blank one means
+            # the user left it alone.
+            client_secret = user_input.get(
                 CONF_CLIENT_SECRET,
-            ) != self.config_entry.data.get(CONF_CLIENT_SECRET)
+            ) or self.config_entry.data.get(CONF_CLIENT_SECRET)
+            credentials_changed = client_id != self.config_entry.data.get(
+                CONF_CLIENT_ID,
+            ) or client_secret != self.config_entry.data.get(CONF_CLIENT_SECRET)
 
+            unique_id = self.config_entry.unique_id
             if credentials_changed:
                 try:
-                    await self._test_credentials(
-                        client_id=user_input[CONF_CLIENT_ID],
-                        client_secret=user_input[CONF_CLIENT_SECRET],
+                    response = await async_check_credentials(
+                        self.hass, client_id, client_secret,
                     )
                 except MontaApiClientAuthenticationError as exception:
                     LOGGER.warning(exception)
@@ -258,6 +319,15 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
                 except MontaApiClientError as exception:
                     LOGGER.exception(exception)
                     _errors["base"] = "unknown"
+                else:
+                    if belongs_to_another_account(
+                        self.config_entry, response.user_id,
+                    ):
+                        _errors["base"] = "wrong_account"
+                    else:
+                        unique_id = account_unique_id(
+                            self.hass, self.config_entry, response.user_id,
+                        )
 
             if not _errors:
                 if credentials_changed:
@@ -271,12 +341,19 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
                 # a listener with a flow that reloads is deprecated in Home
                 # Assistant, and set the entry up twice. Writing the options
                 # now also leaves async_create_entry below nothing to change.
+                # The credentials live in the entry's data only.
+                options = {
+                    key: value
+                    for key, value in user_input.items()
+                    if key not in (CONF_CLIENT_ID, CONF_CLIENT_SECRET)
+                }
                 self.hass.config_entries.async_update_entry(
                     self.config_entry,
-                    options=user_input,
+                    unique_id=unique_id,
+                    options=options,
                     data={
-                        CONF_CLIENT_ID: user_input[CONF_CLIENT_ID],
-                        CONF_CLIENT_SECRET: user_input[CONF_CLIENT_SECRET],
+                        CONF_CLIENT_ID: client_id,
+                        CONF_CLIENT_SECRET: client_secret,
                         CONF_SCAN_INTERVAL_CHARGE_POINTS: user_input.get(
                             CONF_SCAN_INTERVAL_CHARGE_POINTS,
                             DEFAULT_SCAN_INTERVAL_CHARGE_POINTS,
@@ -294,19 +371,16 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
                 self.hass.config_entries.async_schedule_reload(
                     self.config_entry.entry_id,
                 )
-                return self.async_create_entry(title="", data=user_input)
+                return self.async_create_entry(title="", data=options)
 
-        # Credentials are shown back as they were typed, since this form
-        # re-renders when the check on them fails. The intervals are read
+        # The client id is shown back as it was typed, since this form
+        # re-renders when the check on the credentials fails; the secret is
+        # never shown, see build_schema. The intervals are read
         # from what is saved: options first, then the entry's data.
         defaults = {
             CONF_CLIENT_ID: (user_input or {}).get(
                 CONF_CLIENT_ID,
                 self.config_entry.data.get(CONF_CLIENT_ID),
-            ),
-            CONF_CLIENT_SECRET: (user_input or {}).get(
-                CONF_CLIENT_SECRET,
-                self.config_entry.data.get(CONF_CLIENT_SECRET),
             ),
             CONF_SCAN_INTERVAL_CHARGE_POINTS: self.config_entry.options.get(
                 CONF_SCAN_INTERVAL_CHARGE_POINTS,
@@ -333,19 +407,6 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
 
         return self.async_show_form(
             step_id="init",
-            data_schema=build_schema(defaults),
+            data_schema=build_schema(defaults, secret_required=False),
             errors=_errors,
         )
-
-    async def _test_credentials(
-        self, client_id: str, client_secret: str,
-    ) -> TokenResponse:
-        """Validate credentials."""
-        # No token storage: validating here must not overwrite the tokens
-        # cached for this entry, which still belong to the old credentials.
-        client = MontaApiClient(
-            client_id=client_id,
-            client_secret=client_secret,
-            session=async_create_clientsession(self.hass),
-        )
-        return await client.async_request_token()
