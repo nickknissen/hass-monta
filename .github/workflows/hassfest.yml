@@ -2,6 +2,15 @@ name: "Hassfest"
 
 on:
   workflow_dispatch:
+  # Daily as well: hassfest gains new rules between our own changes.
+  schedule:
+    - cron: "0 0 * * *"
+  push:
+    branches:
+      - "main"
+  pull_request:
+    branches:
+      - "main"
 
 jobs:
   hassfest: # https://developers.home-assistant.io/blog/2020/04/16/hassfest
