@@ -32,7 +32,8 @@
     },
     "abort": {
       "already_configured": "Enheden er allerede konfigureret",
-      "reauth_successful": "Monta er forbundet igen med de nye loginoplysninger"
+      "reauth_successful": "Monta er forbundet igen med de nye loginoplysninger",
+      "wrong_account": "Loginoplysningerne hører til en anden Monta-konto. Brug loginoplysninger til den konto, denne post blev oprettet med, eller tilføj den anden konto som en ny post."
     }
   },
   "options": {
@@ -48,7 +49,7 @@
         },
         "data_description": {
           "client_id": "Dit Monta API klient-ID fra https://portal2.monta.app/applications",
-          "client_secret": "Din Monta API klienthemmelighed fra https://portal2.monta.app/applications",
+          "client_secret": "Din Monta API klienthemmelighed fra https://portal2.monta.app/applications. Lad feltet stå tomt for at beholde den nuværende.",
           "scan_interval_charge_points": "Hvor ofte ladepunktsdata skal hentes. Anbefalet: 120 sekunder (Monta har en grænse på 10 anmodninger/min)",
           "scan_interval_wallet": "Hvor ofte tegnebogsdata skal hentes. Anbefalet: 600 sekunder (10 minutter)",
           "scan_interval_transactions": "Hvor ofte transaktionsdata skal hentes. Anbefalet: 600 sekunder (10 minutter)"
@@ -58,7 +59,8 @@
     "error": {
       "auth": "Klient-ID/klienthemmelighed er ugyldige.",
       "connection": "Kan ikke oprette forbindelse til serveren.",
-      "unknown": "Der opstod en ukendt fejl."
+      "unknown": "Der opstod en ukendt fejl.",
+      "wrong_account": "Loginoplysningerne hører til en anden Monta-konto."
     }
   },
   "services": {

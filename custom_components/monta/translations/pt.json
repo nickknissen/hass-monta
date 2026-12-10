@@ -31,7 +31,9 @@
       "unknown": "Ocorreu um erro desconhecido."
     },
     "abort": {
-      "reauth_successful": "A Monta foi ligada novamente com as novas credenciais"
+      "already_configured": "Esta conta já está configurada",
+      "reauth_successful": "A Monta foi ligada novamente com as novas credenciais",
+      "wrong_account": "Estas credenciais pertencem a outra conta Monta. Use as credenciais da conta com que esta entrada foi configurada, ou adicione a outra conta como uma nova entrada."
     }
   },
   "options": {
@@ -47,12 +49,18 @@
         },
         "data_description": {
           "client_id": "Seu ID de cliente da API Monta de https://portal2.monta.app/applications",
-          "client_secret": "Seu segredo de cliente da API Monta de https://portal2.monta.app/applications",
+          "client_secret": "Seu segredo de cliente da API Monta de https://portal2.monta.app/applications. Deixe em branco para manter o atual.",
           "scan_interval_charge_points": "Com que frequência buscar dados dos pontos de carregamento. Recomendado: 120 segundos (Monta tem limite de 10 solicitações/min)",
           "scan_interval_wallet": "Com que frequência buscar dados da carteira. Recomendado: 600 segundos (10 minutos)",
           "scan_interval_transactions": "Com que frequência buscar dados de transações. Recomendado: 600 segundos (10 minutos)"
         }
       }
+    },
+    "error": {
+      "auth": "ID do cliente/segredo do cliente está incorreto.",
+      "connection": "Não foi possível ligar ao servidor.",
+      "unknown": "Ocorreu um erro desconhecido.",
+      "wrong_account": "Estas credenciais pertencem a outra conta Monta."
     }
   },
   "services": {
