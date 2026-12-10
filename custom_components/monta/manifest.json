@@ -1,10 +1,16 @@
 {
   "domain": "monta",
   "name": "Monta",
+  "categories": [
+    "energy.ev_charging"
+  ],
   "codeowners": [
     "@nickknissen"
   ],
   "config_flow": true,
+  "connectivity": [
+    "cloud"
+  ],
   "documentation": "https://github.com/nickknissen/hass-monta",
   "integration_type": "hub",
   "iot_class": "cloud_polling",

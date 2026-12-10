@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "description": "👉 A API Pública da Monta está atualmente em BETA.\nPara obter o ID do cliente/segredo do cliente, pode ser necessário aderir ao programa Beta. Isto pode ser feito nas configurações da sua conta de utilizador na aplicação ou no CPMS da Monta.\n\nO ID e o segredo do cliente são obtidos em https://portal2.monta.app/applications.",
+        "description": "Para obter um token de acesso, tem de indicar um ID de cliente e um segredo de cliente. Pode criá-los no CPMS: https://portal2.monta.app/applications",
         "data": {
           "client_id": "ID do cliente",
           "client_secret": "Segredo do cliente",

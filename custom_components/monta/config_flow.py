@@ -175,7 +175,7 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self,
         user_input: dict | None = None,
-    ) -> config_entries.FlowResult:
+    ) -> config_entries.ConfigFlowResult:
         """Handle a flow initialized by the user."""
         _errors = {}
         if user_input is not None:
@@ -219,7 +219,7 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_reauth(
         self,
         _entry_data: Mapping[str, Any],
-    ) -> config_entries.FlowResult:
+    ) -> config_entries.ConfigFlowResult:
         """Handle credentials the API has stopped accepting.
 
         Reached whenever a coordinator turns a 401 into ConfigEntryAuthFailed,
@@ -230,7 +230,7 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_reauth_confirm(
         self,
         user_input: dict | None = None,
-    ) -> config_entries.FlowResult:
+    ) -> config_entries.ConfigFlowResult:
         """Ask for working credentials and put them on the existing entry."""
         entry = self._get_reauth_entry()
         _errors = {}
@@ -290,7 +290,7 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
     async def async_step_init(
         self,
         user_input: dict | None = None,
-    ) -> config_entries.FlowResult:
+    ) -> config_entries.ConfigFlowResult:
         """Manage the options."""
         _errors = {}
         if user_input is not None:
