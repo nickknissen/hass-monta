@@ -174,6 +174,7 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
         """Initialize."""
         self._backfilled_charge_points: set[int] = set()
         self._cancel_confirm_refresh: CALLBACK_TYPE | None = None
+        self._recently_stopped: dict[int, CALLBACK_TYPE] = {}
         super().__init__(
             hass=hass,
             entry=entry,
@@ -185,7 +186,15 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
 
     async def _async_update_data(self) -> dict[int, ChargePoint]:
         """Update charge point data via library."""
-        return await self._async_call_api(self._async_fetch_charge_points)
+        charge_points = await self._async_call_api(self._async_fetch_charge_points)
+        for charge_point_id in list(self._recently_stopped):
+            charge_point = charge_points.get(charge_point_id)
+            if (
+                charge_point is None
+                or charge_point.state not in CHARGER_SESSION_OPEN_STATES
+            ):
+                self._clear_recently_stopped(charge_point_id)
+        return charge_points
 
     async def _async_fetch_charge_points(self) -> dict[int, ChargePoint]:
         """Fetch every charge point together with its charges.
@@ -303,6 +312,28 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
         if self._cancel_confirm_refresh is not None:
             self._cancel_confirm_refresh()
             self._cancel_confirm_refresh = None
+        for cancel in self._recently_stopped.values():
+            cancel()
+        self._recently_stopped.clear()
+
+    @callback
+    def _mark_recently_stopped(self, charge_point_id: int) -> None:
+        """Remember that this charger was just stopped until confirmation."""
+        self._clear_recently_stopped(charge_point_id)
+
+        @callback
+        def _expire(_now: datetime) -> None:
+            self._recently_stopped.pop(charge_point_id, None)
+
+        self._recently_stopped[charge_point_id] = async_call_later(
+            self.hass, COMMAND_CONFIRM_DELAY, _expire,
+        )
+
+    @callback
+    def _clear_recently_stopped(self, charge_point_id: int) -> None:
+        """Clear a pending post-stop grace entry for a charger."""
+        if (cancel := self._recently_stopped.pop(charge_point_id, None)) is not None:
+            cancel()
 
     def charge_point_state(self, charge_point_id: int) -> str:
         """Return the last known state of a charge point."""
@@ -314,7 +345,10 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
     async def async_start_charge(self, charge_point_id: int) -> Charge:
         """Start a charge, unless the charge point cannot take one."""
         state = self.charge_point_state(charge_point_id)
-        if state in CHARGER_SESSION_OPEN_STATES:
+        if (
+            state in CHARGER_SESSION_OPEN_STATES
+            and charge_point_id not in self._recently_stopped
+        ):
             msg = (
                 f"Cannot start charging: charge point {charge_point_id} "
                 f"already has a charge session ({state})"
@@ -326,16 +360,20 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
                 f"is {state}"
             )
             raise HomeAssistantError(msg)
-        return await self._async_call_action(
+        charge = await self._async_call_action(
             partial(self.client.async_start_charge, charge_point_id),
         )
+        self._clear_recently_stopped(charge_point_id)
+        return charge
 
     async def async_stop_charge(self, charge_point_id: int) -> Charge:
         """Stop the charge the charge point has open."""
         self.charge_point_state(charge_point_id)
-        return await self._async_call_action(
+        charge = await self._async_call_action(
             partial(self._async_stop_open_charge, charge_point_id),
         )
+        self._mark_recently_stopped(charge_point_id)
+        return charge
 
     async def _async_stop_open_charge(self, charge_point_id: int) -> Charge:
         """Stop the newest charge that has not finished yet.

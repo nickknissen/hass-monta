@@ -224,3 +224,41 @@ async def test_service_refreshes_once_monta_can_report_the_command(
 
     coordinator = hass.data[DOMAIN][config_entry.entry_id]["charge_point"]
     assert coordinator.data[CHARGE_POINT_ID].state == "busy-charging"
+
+
+async def test_start_after_recent_stop_is_not_blocked_by_stale_state(
+    hass: HomeAssistant, config_entry: MockConfigEntry, client: FakeMontaClient,
+) -> None:
+    """Stopping a session lets a follow-up start through before confirmation."""
+    set_state(client, "busy-scheduled")
+    client.charges = [make_charge(12, CHARGE_POINT_ID, "scheduled")]
+    await refresh(hass, config_entry)
+    entity_id = switch_id(hass, config_entry)
+
+    await press(hass, entity_id, SERVICE_TURN_OFF)
+    assert client.stopped == [12]
+    assert hass.states.get(entity_id).state == STATE_OFF
+
+    # Even if a poll lands before Monta drops busy-scheduled, starting again works.
+    await refresh(hass, config_entry)
+    await press(hass, entity_id, SERVICE_TURN_ON)
+
+    assert client.started == [CHARGE_POINT_ID]
+    assert hass.states.get(entity_id).state == STATE_ON
+
+
+async def test_start_is_refused_again_once_stop_confirmation_window_closes(
+    hass: HomeAssistant, config_entry: MockConfigEntry, client: FakeMontaClient,
+) -> None:
+    """If Monta still reports an open session after confirmation, start is refused."""
+    set_state(client, "busy-scheduled")
+    client.charges = [make_charge(12, CHARGE_POINT_ID, "scheduled")]
+    await refresh(hass, config_entry)
+    entity_id = switch_id(hass, config_entry)
+
+    await press(hass, entity_id, SERVICE_TURN_OFF)
+    await pass_confirm_delay(hass)
+
+    with pytest.raises(HomeAssistantError, match="already has a charge session"):
+        await press(hass, entity_id, SERVICE_TURN_ON)
+    assert client.started == []
