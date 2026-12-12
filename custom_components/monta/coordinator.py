@@ -174,6 +174,7 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
         """Initialize."""
         self._backfilled_charge_points: set[int] = set()
         self._cancel_confirm_refresh: CALLBACK_TYPE | None = None
+        self._unconfirmed_stops: set[int] = set()
         super().__init__(
             hass=hass,
             entry=entry,
@@ -185,7 +186,14 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
 
     async def _async_update_data(self) -> dict[int, ChargePoint]:
         """Update charge point data via library."""
-        return await self._async_call_api(self._async_fetch_charge_points)
+        charge_points = await self._async_call_api(self._async_fetch_charge_points)
+        self._unconfirmed_stops = {
+            charge_point_id
+            for charge_point_id in self._unconfirmed_stops
+            if (charge_point := charge_points.get(charge_point_id)) is not None
+            and charge_point.state in CHARGER_SESSION_OPEN_STATES
+        }
+        return charge_points
 
     async def _async_fetch_charge_points(self) -> dict[int, ChargePoint]:
         """Fetch every charge point together with its charges.
@@ -313,7 +321,22 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
 
     async def async_start_charge(self, charge_point_id: int) -> Charge:
         """Start a charge, unless the charge point cannot take one."""
-        state = self.charge_point_state(charge_point_id)
+        state: str | None = self.charge_point_state(charge_point_id)
+        if (
+            state in CHARGER_SESSION_OPEN_STATES
+            and charge_point_id in self._unconfirmed_stops
+        ):
+            # A stop was sent and no poll has seen it settle yet; ask Monta
+            # for this charger's current state rather than refusing on a
+            # stale cache or blindly sending a start that would 412.
+            charge_point = await self._async_call_action(
+                partial(self.client.async_get_charge_point, charge_point_id),
+            )
+            state = charge_point.state
+            if state is not None and self.data and charge_point_id in self.data:
+                self.data[charge_point_id].state = state
+            if state not in CHARGER_SESSION_OPEN_STATES:
+                self._unconfirmed_stops.discard(charge_point_id)
         if state in CHARGER_SESSION_OPEN_STATES:
             msg = (
                 f"Cannot start charging: charge point {charge_point_id} "
@@ -326,16 +349,20 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
                 f"is {state}"
             )
             raise HomeAssistantError(msg)
-        return await self._async_call_action(
+        charge = await self._async_call_action(
             partial(self.client.async_start_charge, charge_point_id),
         )
+        self._unconfirmed_stops.discard(charge_point_id)
+        return charge
 
     async def async_stop_charge(self, charge_point_id: int) -> Charge:
         """Stop the charge the charge point has open."""
         self.charge_point_state(charge_point_id)
-        return await self._async_call_action(
+        charge = await self._async_call_action(
             partial(self._async_stop_open_charge, charge_point_id),
         )
+        self._unconfirmed_stops.add(charge_point_id)
+        return charge
 
     async def _async_stop_open_charge(self, charge_point_id: int) -> Charge:
         """Stop the newest charge that has not finished yet.

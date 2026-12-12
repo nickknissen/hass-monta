@@ -139,6 +139,7 @@ async def test_starting_on_an_open_session_is_refused_before_monta(
     """A paused session is still a session, and Monta answers a 412."""
     set_state(client, "busy-non-charging")
     await refresh(hass, config_entry)
+    requests_before = client.request_calls
 
     with pytest.raises(HomeAssistantError, match="already has a charge session"):
         await hass.services.async_call(
@@ -148,6 +149,7 @@ async def test_starting_on_an_open_session_is_refused_before_monta(
             blocking=True,
         )
     assert client.started == []
+    assert client.request_calls == requests_before
 
 
 async def test_stop_targets_the_open_charge(
@@ -224,3 +226,85 @@ async def test_service_refreshes_once_monta_can_report_the_command(
 
     coordinator = hass.data[DOMAIN][config_entry.entry_id]["charge_point"]
     assert coordinator.data[CHARGE_POINT_ID].state == "busy-charging"
+
+
+async def test_start_after_stop_rechecks_live_state_and_starts_once_available(
+    hass: HomeAssistant, config_entry: MockConfigEntry, client: FakeMontaClient,
+) -> None:
+    """A start after an unconfirmed stop succeeds once Monta is available."""
+    set_state(client, "busy-scheduled")
+    client.charges = [make_charge(12, CHARGE_POINT_ID, "scheduled")]
+    await refresh(hass, config_entry)
+    entity_id = switch_id(hass, config_entry)
+
+    await press(hass, entity_id, SERVICE_TURN_OFF)
+    assert client.stopped == [12]
+    assert hass.states.get(entity_id).state == STATE_OFF
+
+    # Monta finishes cancelling before the 15s confirmation refresh runs.
+    set_state(client, "available")
+    await press(hass, entity_id, SERVICE_TURN_ON)
+
+    assert client.started == [CHARGE_POINT_ID]
+    assert hass.states.get(entity_id).state == STATE_ON
+
+
+async def test_start_after_stop_still_refuses_while_monta_is_closing(
+    hass: HomeAssistant, config_entry: MockConfigEntry, client: FakeMontaClient,
+) -> None:
+    """If Monta has not finished closing the stopped session, start is refused."""
+    set_state(client, "busy-scheduled")
+    client.charges = [make_charge(12, CHARGE_POINT_ID, "scheduled")]
+    await refresh(hass, config_entry)
+    entity_id = switch_id(hass, config_entry)
+
+    await press(hass, entity_id, SERVICE_TURN_OFF)
+
+    # Immediate start while Monta still reports busy-scheduled must refuse
+    # locally rather than sending a doomed POST /charges (HTTP 412).
+    with pytest.raises(HomeAssistantError, match="already has a charge session"):
+        await press(hass, entity_id, SERVICE_TURN_ON)
+    assert client.started == []
+
+    # Once Monta finishes closing, a follow-up start succeeds.
+    set_state(client, "available")
+    await press(hass, entity_id, SERVICE_TURN_ON)
+    assert client.started == [CHARGE_POINT_ID]
+    assert hass.states.get(entity_id).state == STATE_ON
+
+
+async def test_start_after_stop_handles_slow_close_beyond_confirm_delay(
+    hass: HomeAssistant, config_entry: MockConfigEntry, client: FakeMontaClient,
+) -> None:
+    """If a stop settles after the 15s confirmation refresh, start still works."""
+    set_state(client, "busy-charging")
+    client.charges = [make_charge(12, CHARGE_POINT_ID, "charging")]
+    await refresh(hass, config_entry)
+    entity_id = switch_id(hass, config_entry)
+
+    await press(hass, entity_id, SERVICE_TURN_OFF)
+    # Confirmation refresh runs while Monta is still finishing OCPP stop.
+    await pass_confirm_delay(hass)
+    assert hass.states.get(entity_id).state == STATE_ON
+
+    # Monta finishes closing before the next scheduled poll.
+    set_state(client, "available")
+    await press(hass, entity_id, SERVICE_TURN_ON)
+    assert client.started == [CHARGE_POINT_ID]
+
+
+async def test_start_after_stop_refuses_if_charger_became_unreachable(
+    hass: HomeAssistant, config_entry: MockConfigEntry, client: FakeMontaClient,
+) -> None:
+    """A live recheck that finds an unreachable charger still refuses cleanly."""
+    set_state(client, "busy-scheduled")
+    client.charges = [make_charge(12, CHARGE_POINT_ID, "scheduled")]
+    await refresh(hass, config_entry)
+    entity_id = switch_id(hass, config_entry)
+
+    await press(hass, entity_id, SERVICE_TURN_OFF)
+    set_state(client, "disconnected")
+
+    with pytest.raises(HomeAssistantError, match="is disconnected"):
+        await press(hass, entity_id, SERVICE_TURN_ON)
+    assert client.started == []

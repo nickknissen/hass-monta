@@ -68,6 +68,11 @@ class FakeMontaClient:
         self._request()
         return copy.deepcopy(self.charge_points)
 
+    async def async_get_charge_point(self, charge_point_id: int) -> ChargePoint:
+        """Return one charge point, as a fresh object like the API."""
+        self._request()
+        return copy.deepcopy(self.charge_points[charge_point_id])
+
     async def async_get_charges(
         self,
         charge_point_id: int | None = None,
