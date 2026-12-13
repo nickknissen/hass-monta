@@ -308,3 +308,10 @@ async def test_start_after_stop_refuses_if_charger_became_unreachable(
     with pytest.raises(HomeAssistantError, match="is disconnected"):
         await press(hass, entity_id, SERVICE_TURN_ON)
     assert client.started == []
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]["charge_point"]
+    assert coordinator.data[CHARGE_POINT_ID].state == "busy-scheduled"
+
+    # If the charger comes back online before the next poll, start still works.
+    set_state(client, "available")
+    await press(hass, entity_id, SERVICE_TURN_ON)
+    assert client.started == [CHARGE_POINT_ID]

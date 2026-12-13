@@ -333,10 +333,6 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
                 partial(self.client.async_get_charge_point, charge_point_id),
             )
             state = charge_point.state
-            if state is not None and self.data and charge_point_id in self.data:
-                self.data[charge_point_id].state = state
-            if state not in CHARGER_SESSION_OPEN_STATES:
-                self._unconfirmed_stops.discard(charge_point_id)
         if state in CHARGER_SESSION_OPEN_STATES:
             msg = (
                 f"Cannot start charging: charge point {charge_point_id} "
