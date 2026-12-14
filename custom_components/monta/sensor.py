@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import (
@@ -45,20 +46,12 @@ if TYPE_CHECKING:
     from monta import ChargePoint, Wallet
 
 
-@dataclass
-class MontaSensorEntityDescriptionMixin:
-    """Mixin for required keys."""
+@dataclass(frozen=True, kw_only=True)
+class MontaSensorEntityDescription(SensorEntityDescription):
+    """Describes MontaSensor sensor entity."""
 
     value_fn: Callable[[Any], StateType]
     extra_state_attributes_fn: Callable[[Any], dict[str, Any] | None] | None
-
-
-@dataclass
-class MontaSensorEntityDescription(
-    SensorEntityDescription, MontaSensorEntityDescriptionMixin,
-):
-    """Describes MontaSensor sensor entity."""
-
     unit_fn: Callable[[Any], str | None] | None = None
     # The value is a cumulative meter that must never go down: see
     # MontaMeterSensor.
@@ -126,7 +119,7 @@ def wallet_credit_extra_attribute(data: Wallet) -> dict[str, Any] | None:
 
 
 CHARGE_POINT_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
-    MontaSensorEntityDescription(  # pylint: disable=unexpected-keyword-arg
+    MontaSensorEntityDescription(
         key="charger_visibility",
         translation_key="charger_visibility",
         icon="mdi:eye",
@@ -135,7 +128,7 @@ CHARGE_POINT_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
         value_fn=lambda data: data.visibility,
         extra_state_attributes_fn=None,
     ),
-    MontaSensorEntityDescription(  # pylint: disable=unexpected-keyword-arg
+    MontaSensorEntityDescription(
         key="charger_type",
         translation_key="charger_type",
         icon="mdi:current-ac",
@@ -144,7 +137,7 @@ CHARGE_POINT_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
         value_fn=lambda data: data.type,
         extra_state_attributes_fn=None,
     ),
-    MontaSensorEntityDescription(  # pylint: disable=unexpected-keyword-arg
+    MontaSensorEntityDescription(
         key="charger_state",
         translation_key="charger_state",
         icon="mdi:state-machine",
@@ -153,7 +146,7 @@ CHARGE_POINT_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
         value_fn=lambda data: data.state,
         extra_state_attributes_fn=None,
     ),
-    MontaSensorEntityDescription(  # pylint: disable=unexpected-keyword-arg
+    MontaSensorEntityDescription(
         key="charger_lastMeterReadingKwh",
         translation_key="charger_lastmeterreadingkwh",
         icon="mdi:wallet",
@@ -163,14 +156,14 @@ CHARGE_POINT_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
         value_fn=lambda data: data.last_meter_reading_kwh,
         extra_state_attributes_fn=None,
     ),
-    MontaSensorEntityDescription(  # pylint: disable=unexpected-keyword-arg
+    MontaSensorEntityDescription(
         key="charge_state",
         translation_key="charge_state",
         icon="mdi:ev-station",
         value_fn=last_charge_state,
         extra_state_attributes_fn=last_charge_extra_attributes,
     ),
-    MontaSensorEntityDescription(  # pylint: disable=unexpected-keyword-arg
+    MontaSensorEntityDescription(
         key="charge_cost",
         translation_key="charge_cost",
         icon="mdi:cash",
@@ -179,7 +172,7 @@ CHARGE_POINT_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
         unit_fn=last_charge_currency,
         extra_state_attributes_fn=None,
     ),
-    MontaSensorEntityDescription(  # pylint: disable=unexpected-keyword-arg
+    MontaSensorEntityDescription(
         key="charge_meter_reading",
         translation_key="charge_meter_reading",
         icon="mdi:counter",
@@ -191,7 +184,7 @@ CHARGE_POINT_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
         extra_state_attributes_fn=None,
         never_decreases=True,
     ),
-    MontaSensorEntityDescription(  # pylint: disable=unexpected-keyword-arg
+    MontaSensorEntityDescription(
         key="charge_energy",
         translation_key="charge_energy",
         icon="mdi:lightning-bolt",
@@ -205,7 +198,7 @@ CHARGE_POINT_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
 )
 
 WALLET_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
-    MontaSensorEntityDescription(  # pylint: disable=unexpected-keyword-arg
+    MontaSensorEntityDescription(
         key="wallet_amount",
         translation_key="wallet_amount",
         icon="mdi:wallet",
@@ -216,7 +209,7 @@ WALLET_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
 )
 
 TRANSACTION_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
-    MontaSensorEntityDescription(  # pylint: disable=unexpected-keyword-arg
+    MontaSensorEntityDescription(
         key="latest_wallet_transactions",
         translation_key="latest_wallet_transactions",
         icon="mdi:wallet-outline",
@@ -334,9 +327,12 @@ class MontaMeterSensor(MontaChargePointSensor, RestoreSensor):
         await super().async_added_to_hass()
         if (last := await self.async_get_last_sensor_data()) is None:
             return
+        value = last.native_value
+        if not isinstance(value, int | float | str | Decimal):
+            return
         try:
-            self._highest = float(last.native_value)  # type: ignore[arg-type]
-        except (TypeError, ValueError):
+            self._highest = float(value)
+        except ValueError:
             return
 
     @property

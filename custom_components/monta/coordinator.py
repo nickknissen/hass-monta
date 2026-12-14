@@ -355,7 +355,7 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
             self._cancel_confirm_refresh()
             self._cancel_confirm_refresh = None
 
-    def charge_point_state(self, charge_point_id: int) -> str:
+    def charge_point_state(self, charge_point_id: int) -> str | None:
         """Return the last known state of a charge point."""
         if not self.data or charge_point_id not in self.data:
             msg = f"Charge point {charge_point_id} not found"

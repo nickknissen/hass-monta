@@ -1,0 +1,22 @@
+# ty type-checks the integration and its tests. Run it with scripts/lint;
+# CI runs it in the Lint workflow.
+
+[src]
+include = ["custom_components", "tests"]
+
+[rules]
+# Home Assistant entities override their base classes' writable attributes
+# with read-only properties (native_value, is_on, device_info, ...) and narrow
+# entity_description to their own description class. Both are how Home
+# Assistant documents writing an entity, so these rules only report the
+# framework's design, never a bug here.
+incompatible-property-override = "ignore"
+incompatible-mutable-override = "ignore"
+
+[[overrides]]
+include = ["tests/**"]
+
+[overrides.rules]
+# Tests read hass.states.get(entity_id).state directly: a missing state
+# already fails the test, so the None check adds nothing.
+missing-union-attribute = "ignore"

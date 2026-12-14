@@ -27,6 +27,7 @@ from .conftest import (
 )
 
 if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigFlowResult
     from homeassistant.core import HomeAssistant
     from pytest_homeassistant.common import MockConfigEntry
 
@@ -45,7 +46,7 @@ def no_platforms():  # noqa: ANN201
         yield
 
 
-def suggested_values(result: dict) -> dict:
+def suggested_values(result: ConfigFlowResult) -> dict:
     """Return every value the form would show the browser before input."""
     values = {}
     for key in result["data_schema"].schema:
@@ -70,7 +71,9 @@ def credentials_belong_to(mock_credential_check: MagicMock, user_id: str) -> Non
     mock_credential_check.return_value.async_authenticate.return_value = token
 
 
-async def start_user_flow(hass: HomeAssistant, client_id: str = CLIENT_ID) -> dict:
+async def start_user_flow(
+    hass: HomeAssistant, client_id: str = CLIENT_ID,
+) -> ConfigFlowResult:
     """Fill in the form for adding an account."""
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_USER},
@@ -81,7 +84,9 @@ async def start_user_flow(hass: HomeAssistant, client_id: str = CLIENT_ID) -> di
     )
 
 
-async def reauthenticate(hass: HomeAssistant, entry: MockConfigEntry) -> dict:
+async def reauthenticate(
+    hass: HomeAssistant, entry: MockConfigEntry,
+) -> ConfigFlowResult:
     """Run reauthentication with new credentials to completion."""
     result = await entry.start_reauth_flow(hass)
     result = await hass.config_entries.flow.async_configure(
@@ -94,7 +99,7 @@ async def reauthenticate(hass: HomeAssistant, entry: MockConfigEntry) -> dict:
 
 async def save_options(
     hass: HomeAssistant, entry: MockConfigEntry, credentials: dict,
-) -> dict:
+) -> ConfigFlowResult:
     """Submit the options form with the given credentials fields."""
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
@@ -323,11 +328,13 @@ def grant_scopes(mock_credential_check: MagicMock, scopes: list[str]) -> None:
     )
 
 
-def missing_scopes_error(result: dict) -> str:
+def missing_scopes_error(result: ConfigFlowResult) -> str:
     """Return the scopes the form says are missing, checking it says so."""
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "missing_scopes"}
-    return result["description_placeholders"]["missing_scopes"]
+    placeholders = result["description_placeholders"]
+    assert placeholders is not None
+    return placeholders["missing_scopes"]
 
 
 @pytest.mark.parametrize(
@@ -435,7 +442,7 @@ async def test_reauth_names_the_missing_scopes(
     result = await reauthenticate(hass, config_entry)
 
     assert missing_scopes_error(result) == "charge-transactions"
-    assert result["description_placeholders"]["name"] == config_entry.title
+    assert (result["description_placeholders"] or {})["name"] == config_entry.title
     assert config_entry.data[CONF_CLIENT_ID] == CLIENT_ID
 
 
