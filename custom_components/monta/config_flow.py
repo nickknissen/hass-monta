@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import voluptuous as vol
+import probatio as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_CLIENT_ID, CONF_CLIENT_SECRET
 from homeassistant.helpers import selector
@@ -56,10 +56,6 @@ def build_credentials_schema(defaults: dict) -> vol.Schema:
 
 def build_schema(defaults: dict, *, secret_required: bool = True) -> vol.Schema:
     """Build the configuration schema with provided defaults.
-
-    Home Assistant 2026.11 types its forms with probatio, which replaces
-    voluptuous there; voluptuous schemas still work, which is why the call
-    sites tell ty to let them through until this moves to probatio.
 
     The client secret never gets a default: defaults are part of the schema
     the frontend receives, so a stored secret would be sent to the browser.
@@ -268,8 +264,7 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="user",
-            # Home Assistant types its forms with probatio; see build_schema.
-            data_schema=build_schema(user_input or {}),  # ty: ignore[invalid-argument-type]
+            data_schema=build_schema(user_input or {}),
             errors=_errors,
             description_placeholders=placeholders,
         )
@@ -336,8 +331,7 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="reauth_confirm",
-            # Home Assistant types its forms with probatio; see build_schema.
-            data_schema=build_credentials_schema(  # ty: ignore[invalid-argument-type]
+            data_schema=build_credentials_schema(
                 {CONF_CLIENT_ID: entry.data.get(CONF_CLIENT_ID)},
             ),
             errors=_errors,
@@ -480,8 +474,7 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
 
         return self.async_show_form(
             step_id="init",
-            # Home Assistant types its forms with probatio; see build_schema.
-            data_schema=build_schema(defaults, secret_required=False),  # ty: ignore[invalid-argument-type]
+            data_schema=build_schema(defaults, secret_required=False),
             errors=_errors,
             description_placeholders=placeholders,
         )

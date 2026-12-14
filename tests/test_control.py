@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import probatio
 import pytest
 from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.const import (
@@ -209,6 +210,20 @@ async def test_refused_credentials_during_a_command_start_reauth(
         for flow in hass.config_entries.flow.async_progress()
         if flow["context"].get("source") == SOURCE_REAUTH
     ]
+
+
+async def test_service_refuses_a_call_without_a_charge_point(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,  # noqa: ARG001
+    client: FakeMontaClient,
+) -> None:
+    """The service schema turns the call away before anything reaches Monta."""
+    with pytest.raises(probatio.Invalid):
+        await hass.services.async_call(
+            DOMAIN, "start_charging", {}, blocking=True,
+        )
+
+    assert client.started == []
 
 
 async def test_service_refreshes_once_monta_can_report_the_command(
