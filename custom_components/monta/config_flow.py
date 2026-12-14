@@ -120,22 +120,68 @@ def build_schema(defaults: dict, *, secret_required: bool = True) -> vol.Schema:
     )
 
 
+# Scopes the integration cannot work without: the chargers and their
+# charges. control-charging only backs the switch and the services, and a
+# read-only application is a reasonable choice, so it is not required.
+REQUIRED_SCOPES = ("charge-points", "charge-transactions")
+ALL_SCOPES = "all"
+
+# Every scope name Monta documents. Scopes reported in some other form
+# cannot be judged, and refusing working credentials over them would be
+# worse than saying nothing.
+KNOWN_SCOPES = {
+    ALL_SCOPES,
+    "charge-points",
+    "charge-transactions",
+    "control-charging",
+    "wallet-transactions",
+}
+
+
+class MissingScopesError(Exception):
+    """The Monta application lacks scopes the integration needs."""
+
+    def __init__(self, missing: list[str]) -> None:
+        """Initialize with the scopes that are missing."""
+        super().__init__(f"Monta application lacks the scopes {missing}")
+        self.missing = missing
+
+
 async def async_check_credentials(
     hass: HomeAssistant, client_id: str, client_secret: str,
 ) -> TokenResponse:
     """Request a token with the credentials, raising if Monta refuses them.
 
-    The client gets no token storage, so the check cannot touch the tokens
-    cached for an existing entry, which still belong to its old credentials.
-    That also makes Home Assistant's shared HTTP session safe to borrow; a
-    session of its own would stay open until Home Assistant stops.
+    Raises MissingScopesError when the application behind the credentials
+    lacks a scope in REQUIRED_SCOPES: Monta would accept the credentials and
+    then refuse every update. The scopes only sharpen the error, so if they
+    cannot be read the credentials pass on the strength of the token alone.
+
+    The client keeps its tokens in memory only, so the check cannot touch the
+    tokens cached for an existing entry, which still belong to its old
+    credentials. That also makes Home Assistant's shared HTTP session safe to
+    borrow; a session of its own would stay open until Home Assistant stops.
     """
     client = MontaApiClient(
         client_id=client_id,
         client_secret=client_secret,
         session=async_get_clientsession(hass),
     )
-    return await client.async_request_token()
+    token = await client.async_authenticate()
+    try:
+        application = await client.async_get_auth_information()
+    except MontaApiClientError as exception:
+        LOGGER.debug("Could not read the Monta application's scopes: %s", exception)
+        return token
+    scopes = application.scopes
+    if KNOWN_SCOPES.isdisjoint(scopes):
+        LOGGER.debug("Monta reported scopes it does not document: %s", scopes)
+        return token
+    if ALL_SCOPES not in scopes:
+        missing = [scope for scope in REQUIRED_SCOPES if scope not in scopes]
+        if missing:
+            raise MissingScopesError(missing)
+    return token
 
 
 def belongs_to_another_account(
@@ -179,6 +225,7 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> config_entries.ConfigFlowResult:
         """Handle a flow initialized by the user."""
         _errors = {}
+        placeholders = {"applications_url": APPLICATIONS_URL}
         if user_input is not None:
             # Entries added before they carried a unique id can only be
             # recognised by their client id.
@@ -191,6 +238,10 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                     user_input[CONF_CLIENT_ID],
                     user_input[CONF_CLIENT_SECRET],
                 )
+            except MissingScopesError as exception:
+                LOGGER.warning(exception)
+                _errors["base"] = "missing_scopes"
+                placeholders["missing_scopes"] = ", ".join(exception.missing)
             except MontaApiClientAuthenticationError as exception:
                 LOGGER.warning(exception)
                 _errors["base"] = "auth"
@@ -215,7 +266,7 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=build_schema(user_input or {}),
             errors=_errors,
-            description_placeholders={"applications_url": APPLICATIONS_URL},
+            description_placeholders=placeholders,
         )
 
     async def async_step_reauth(
@@ -236,6 +287,10 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         """Ask for working credentials and put them on the existing entry."""
         entry = self._get_reauth_entry()
         _errors = {}
+        placeholders = {
+            "name": entry.title,
+            "applications_url": APPLICATIONS_URL,
+        }
         if user_input is not None:
             try:
                 response = await async_check_credentials(
@@ -243,6 +298,10 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                     user_input[CONF_CLIENT_ID],
                     user_input[CONF_CLIENT_SECRET],
                 )
+            except MissingScopesError as exception:
+                LOGGER.warning(exception)
+                _errors["base"] = "missing_scopes"
+                placeholders["missing_scopes"] = ", ".join(exception.missing)
             except MontaApiClientAuthenticationError as exception:
                 LOGGER.warning(exception)
                 _errors["base"] = "auth"
@@ -276,10 +335,7 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 {CONF_CLIENT_ID: entry.data.get(CONF_CLIENT_ID)},
             ),
             errors=_errors,
-            description_placeholders={
-                "name": entry.title,
-                "applications_url": APPLICATIONS_URL,
-            },
+            description_placeholders=placeholders,
         )
 
     @staticmethod
@@ -299,6 +355,7 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
     ) -> config_entries.ConfigFlowResult:
         """Manage the options."""
         _errors = {}
+        placeholders = {"applications_url": APPLICATIONS_URL}
         if user_input is not None:
             client_id = user_input[CONF_CLIENT_ID]
             # The form never shows the stored secret, so a blank one means
@@ -316,6 +373,10 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
                     response = await async_check_credentials(
                         self.hass, client_id, client_secret,
                     )
+                except MissingScopesError as exception:
+                    LOGGER.warning(exception)
+                    _errors["base"] = "missing_scopes"
+                    placeholders["missing_scopes"] = ", ".join(exception.missing)
                 except MontaApiClientAuthenticationError as exception:
                     LOGGER.warning(exception)
                     _errors["base"] = "auth"
@@ -415,5 +476,5 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
             step_id="init",
             data_schema=build_schema(defaults, secret_required=False),
             errors=_errors,
-            description_placeholders={"applications_url": APPLICATIONS_URL},
+            description_placeholders=placeholders,
         )

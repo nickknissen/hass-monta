@@ -28,6 +28,7 @@
 		"error": {
 			"auth": "Client ID/Client Secret are invalid.",
 			"connection": "Unable to connect to the server.",
+			"missing_scopes": "The Monta application is missing the scopes {missing_scopes}. Edit the application in Monta Hub to grant them, or create one that has them.",
 			"unknown": "Unknown error occurred."
 		},
 		"abort": {
@@ -59,6 +60,7 @@
 		"error": {
 			"auth": "Client ID/Client Secret are invalid.",
 			"connection": "Unable to connect to the server.",
+			"missing_scopes": "The Monta application is missing the scopes {missing_scopes}. Edit the application in Monta Hub to grant them, or create one that has them.",
 			"unknown": "Unknown error occurred.",
 			"wrong_account": "These credentials belong to a different Monta account."
 		}
