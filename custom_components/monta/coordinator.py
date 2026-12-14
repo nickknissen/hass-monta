@@ -11,6 +11,7 @@ from homeassistant.core import callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 from monta import (
     MontaApiClient,
     MontaApiClientAuthenticationError,
@@ -33,8 +34,18 @@ if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 
-# Latest charges fetched per update cycle, across all charge points.
+# Most charges fetched per update cycle, across all charge points.
 CHARGES_PER_UPDATE = 100
+
+# Most charges kept per charge point between cycles, newest first.
+CHARGES_KEPT_PER_CHARGE_POINT = 10
+
+# Monta's active filter returns the charges still in progress plus those
+# completed within this window. The integration asks for only those while the
+# last complete fetch is recent enough for nothing to have slipped past the
+# window, with margin for slow requests and clock skew; otherwise it fetches
+# the latest charges whatever their state.
+ACTIVE_CHARGES_MAX_GAP = timedelta(minutes=10)
 
 # States in which a charge record no longer changes server-side. Any state
 # change after these comes from a new charge, which by having a newer id is
@@ -46,6 +57,19 @@ COMMAND_CONFIRM_DELAY = timedelta(seconds=15)
 
 _DataT = TypeVar("_DataT")
 _T = TypeVar("_T")
+
+
+def _merge_charges(fetched: list[Charge], known: list[Charge]) -> list[Charge]:
+    """Combine freshly fetched charges with those already known.
+
+    The fetched record wins for a charge in both, since it is the current
+    one. Monta numbers charges in the order they were created, so sorting by
+    id puts the newest first, as the API does.
+    """
+    merged = {charge.id: charge for charge in known}
+    merged.update((charge.id, charge) for charge in fetched)
+    newest_first = sorted(merged.values(), key=lambda c: c.id, reverse=True)
+    return newest_first[:CHARGES_KEPT_PER_CHARGE_POINT]
 
 
 def _rate_limit_message(exception: MontaApiClientRateLimitError) -> str:
@@ -173,6 +197,7 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
     ) -> None:
         """Initialize."""
         self._backfilled_charge_points: set[int] = set()
+        self._last_charges_fetch: datetime | None = None
         self._cancel_confirm_refresh: CALLBACK_TYPE | None = None
         self._unconfirmed_stops: set[int] = set()
         super().__init__(
@@ -202,6 +227,14 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
         paginated charge-point fetch and one bulk charges fetch, so accounts
         with many chargers stay under Monta's ~10 requests/minute limit.
 
+        The bulk fetch asks only for active charges (in progress, or
+        completed in the last 15 minutes) while the previous complete fetch
+        is recent enough that no charge can have started and finished
+        unseen in between; the first cycle and any after a long gap fetch the
+        latest charges instead. Either way the batch is merged into the
+        charges already known, so a charger keeps its history and its newest
+        charge even when the batch holds only an older, still open one.
+
         Chargers absent from the bulk batch get a targeted fetch when their
         data can't be derived from it: once ever for chargers never seen
         with a charge, and every cycle while their latest known charge is
@@ -209,9 +242,15 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
         charge never goes stale, since any state change comes from a newer
         charge that is guaranteed to appear in the batch.
         """
+        started = dt_util.utcnow()
         charge_points = await self.client.async_get_all_charge_points()
+        active_only = (
+            self._last_charges_fetch is not None
+            and started - self._last_charges_fetch <= ACTIVE_CHARGES_MAX_GAP
+        )
         charges = await self.client.async_get_charges(
             per_page=CHARGES_PER_UPDATE,
+            active=active_only or None,
         )
 
         charges_by_charge_point: dict[int, list[Charge]] = {}
@@ -223,7 +262,10 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
         needs_fetch: list[int] = []
         for charge_point_id, charge_point in charge_points.items():
             if charge_point_id in charges_by_charge_point:
-                charge_point.charges = charges_by_charge_point[charge_point_id]
+                charge_point.charges = _merge_charges(
+                    charges_by_charge_point[charge_point_id],
+                    self._previous_charges(charge_point_id),
+                )
                 continue
             previous_charges = self._previous_charges(charge_point_id)
             if previous_charges:
@@ -257,6 +299,7 @@ class MontaChargePointCoordinator(MontaCoordinator[dict[int, ChargePoint]]):
         # on the abandoned attempt would be taken for done on the retry and
         # keep the empty charges it was left with, for good.
         self._backfilled_charge_points |= backfilled
+        self._last_charges_fetch = started
 
         return charge_points
 

@@ -40,6 +40,12 @@ class FakeMontaClient:
         # What the account holds. Tests change these between refreshes.
         self.charge_points: dict[int, ChargePoint] = {}
         self.charges: list[Charge] = []
+        # Completed charges Monta still counts as active (completed in the
+        # last 15 minutes).
+        self.recently_completed: set[int] = set()
+        # Each charges request: the charge point asked for, and whether only
+        # active charges were.
+        self.charges_requests: list[tuple[int | None, bool]] = []
         self.wallet_error: Exception | None = None
         self.command_error: Exception | None = None
         self.started: list[int] = []
@@ -76,14 +82,26 @@ class FakeMontaClient:
     async def async_get_charges(
         self,
         charge_point_id: int | None = None,
+        *,
+        active: bool | None = None,
         **_: Any,  # noqa: ANN401
     ) -> list[Charge]:
-        """Return the charges, newest first, optionally for one charge point."""
+        """Return the charges, newest first, optionally for one charge point.
+
+        With active, only what Monta would return for it: charges not yet
+        completed, plus the completed ones listed in recently_completed.
+        """
         self._request()
+        self.charges_requests.append((charge_point_id, bool(active)))
         return [
             copy.deepcopy(charge)
             for charge in sorted(self.charges, key=lambda c: c.id, reverse=True)
-            if charge_point_id is None or charge.charge_point_id == charge_point_id
+            if (charge_point_id is None or charge.charge_point_id == charge_point_id)
+            and (
+                not active
+                or charge.state != "completed"
+                or charge.id in self.recently_completed
+            )
         ]
 
     async def async_start_charge(self, charge_point_id: int) -> Charge:

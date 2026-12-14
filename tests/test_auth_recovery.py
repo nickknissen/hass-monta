@@ -180,6 +180,7 @@ class BackfillClient:
         self,
         charge_point_id: int | None = None,
         per_page: int | None = None,  # noqa: ARG002
+        active: bool | None = None,  # noqa: ARG002
     ) -> list[Any]:
         """Return an empty bulk batch, or a charge for a targeted fetch."""
         if charge_point_id is None:
