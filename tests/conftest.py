@@ -207,9 +207,11 @@ async def setup_entry(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     await hass.async_block_till_done()
 
 
-async def refresh(hass: HomeAssistant, entry: MockConfigEntry) -> None:
-    """Poll the charge points once, as the scheduled update would."""
-    coordinator = hass.data[DOMAIN][entry.entry_id]["charge_point"]
+async def refresh(
+    hass: HomeAssistant, entry: MockConfigEntry, coordinator_name: str = "charge_point",
+) -> None:
+    """Poll once, as the scheduled update would: the charge points by default."""
+    coordinator = hass.data[DOMAIN][entry.entry_id][coordinator_name]
     await coordinator.async_refresh()
     await hass.async_block_till_done()
 
