@@ -14,10 +14,17 @@ from homeassistant.config_entries import SOURCE_USER
 from homeassistant.const import CONF_CLIENT_ID, CONF_CLIENT_SECRET
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from monta import MontaApiClientAuthenticationError, MontaApiClientCommunicationError
 
 from custom_components.monta.const import DOMAIN
 
-from .conftest import CLIENT_ID, CLIENT_SECRET, setup_entry, token_response
+from .conftest import (
+    CLIENT_ID,
+    CLIENT_SECRET,
+    application,
+    setup_entry,
+    token_response,
+)
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -60,7 +67,7 @@ def credentials_belong_to(mock_credential_check: MagicMock, user_id: str) -> Non
     """Make the credential check report the given Monta user."""
     token = token_response()
     token.user_id = user_id
-    mock_credential_check.return_value.async_request_token.return_value = token
+    mock_credential_check.return_value.async_authenticate.return_value = token
 
 
 async def start_user_flow(hass: HomeAssistant, client_id: str = CLIENT_ID) -> dict:
@@ -307,3 +314,161 @@ async def test_every_form_fills_in_its_placeholders(
         used = placeholders_used(section, step)
         assert used
         assert used <= set(result["description_placeholders"] or {})
+
+
+def grant_scopes(mock_credential_check: MagicMock, scopes: list[str]) -> None:
+    """Make the Monta application behind the credentials hold these scopes."""
+    mock_credential_check.return_value.async_get_auth_information.return_value = (
+        application(scopes)
+    )
+
+
+def missing_scopes_error(result: dict) -> str:
+    """Return the scopes the form says are missing, checking it says so."""
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "missing_scopes"}
+    return result["description_placeholders"]["missing_scopes"]
+
+
+@pytest.mark.parametrize(
+    ("scopes", "missing"),
+    [
+        (["charge-points"], "charge-transactions"),
+        (["charge-transactions", "control-charging"], "charge-points"),
+        (["control-charging"], "charge-points, charge-transactions"),
+    ],
+)
+async def test_adding_an_account_names_the_missing_scopes(
+    hass: HomeAssistant,
+    mock_client: None,  # noqa: ARG001
+    mock_credential_check: MagicMock,
+    scopes: list[str],
+    missing: str,
+) -> None:
+    """Monta would accept the credentials and then refuse every update."""
+    grant_scopes(mock_credential_check, scopes)
+
+    result = await start_user_flow(hass)
+
+    assert missing_scopes_error(result) == missing
+    assert not hass.config_entries.async_entries(DOMAIN)
+
+
+@pytest.mark.parametrize(
+    "scopes",
+    [
+        ["all"],
+        ["charge-points", "charge-transactions"],
+    ],
+)
+async def test_an_application_with_the_scopes_it_needs_is_accepted(
+    hass: HomeAssistant,
+    mock_client: None,  # noqa: ARG001
+    mock_credential_check: MagicMock,
+    scopes: list[str],
+) -> None:
+    """control-charging is optional: a read-only application is a choice."""
+    grant_scopes(mock_credential_check, scopes)
+
+    result = await start_user_flow(hass)
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        MontaApiClientAuthenticationError("Request not permitted", status=403),
+        MontaApiClientCommunicationError("timeout"),
+    ],
+)
+async def test_unreadable_scopes_do_not_block_working_credentials(
+    hass: HomeAssistant,
+    mock_client: None,  # noqa: ARG001
+    mock_credential_check: MagicMock,
+    error: Exception,
+) -> None:
+    """The scopes only sharpen the error; the token already proved the rest."""
+    mock_credential_check.return_value.async_get_auth_information.side_effect = (
+        error
+    )
+
+    result = await start_user_flow(hass)
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+@pytest.mark.parametrize(
+    "scopes",
+    [
+        [],
+        ["CHARGE_POINTS", "CHARGE_TRANSACTIONS"],
+    ],
+)
+async def test_scopes_that_cannot_be_judged_do_not_block(
+    hass: HomeAssistant,
+    mock_client: None,  # noqa: ARG001
+    mock_credential_check: MagicMock,
+    scopes: list[str],
+) -> None:
+    """No scopes, or none by a documented name, say nothing to go on."""
+    grant_scopes(mock_credential_check, scopes)
+
+    result = await start_user_flow(hass)
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_reauth_names_the_missing_scopes(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_client: None,  # noqa: ARG001
+    mock_credential_check: MagicMock,
+) -> None:
+    """New credentials without the scopes leave the entry as it was."""
+    await setup_account_entry(hass, config_entry)
+    grant_scopes(mock_credential_check, ["charge-points"])
+
+    result = await reauthenticate(hass, config_entry)
+
+    assert missing_scopes_error(result) == "charge-transactions"
+    assert result["description_placeholders"]["name"] == config_entry.title
+    assert config_entry.data[CONF_CLIENT_ID] == CLIENT_ID
+
+
+async def test_options_name_the_missing_scopes(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_client: None,  # noqa: ARG001
+    mock_credential_check: MagicMock,
+) -> None:
+    """New credentials in the options are checked for scopes too."""
+    await setup_account_entry(hass, config_entry)
+    grant_scopes(mock_credential_check, ["charge-points"])
+
+    result = await save_options(
+        hass,
+        config_entry,
+        {CONF_CLIENT_ID: "new-id", CONF_CLIENT_SECRET: "new-secret"},
+    )
+
+    assert missing_scopes_error(result) == "charge-transactions"
+    assert config_entry.data[CONF_CLIENT_ID] == CLIENT_ID
+
+
+def test_every_error_placeholder_is_filled_where_the_error_is_raised() -> None:
+    """The flows fill in only missing_scopes; any other placeholder would show raw."""
+    strings = json.loads(
+        (Path(__file__).parent.parent / "custom_components/monta/strings.json")
+        .read_text(encoding="utf-8"),
+    )
+    for section in ("config", "options"):
+        used = {
+            name
+            for text in strings[section]["error"].values()
+            for name in re.findall(r"{(\w+)}", text)
+        }
+        assert used == {"missing_scopes"}

@@ -28,6 +28,7 @@
     "error": {
       "auth": "Klient-ID/klienthemmelighed er ugyldige.",
       "connection": "Kan ikke oprette forbindelse til serveren.",
+      "missing_scopes": "Monta-applikationen mangler adgangene {missing_scopes}. Rediger applikationen i Monta Hub og giv dem, eller opret en, der har dem.",
       "unknown": "Der opstod en ukendt fejl."
     },
     "abort": {
@@ -59,6 +60,7 @@
     "error": {
       "auth": "Klient-ID/klienthemmelighed er ugyldige.",
       "connection": "Kan ikke oprette forbindelse til serveren.",
+      "missing_scopes": "Monta-applikationen mangler adgangene {missing_scopes}. Rediger applikationen i Monta Hub og giv dem, eller opret en, der har dem.",
       "unknown": "Der opstod en ukendt fejl.",
       "wrong_account": "Loginoplysningerne hører til en anden Monta-konto."
     }

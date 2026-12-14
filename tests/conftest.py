@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.helpers import entity_registry as er
 from monta import MontaApiClientAuthenticationError
-from monta.models import Charge, ChargePoint, TokenResponse, Wallet
+from monta.models import Application, Charge, ChargePoint, TokenResponse, Wallet
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.monta.const import DOMAIN
@@ -260,11 +260,26 @@ def mock_client(  # noqa: ANN201
 
 @pytest.fixture
 def mock_credential_check():  # noqa: ANN201
-    """Accept whatever credentials a config flow validates."""
+    """Accept whatever credentials a config flow validates.
+
+    The application behind them holds the scopes the integration uses.
+    """
     with patch(
         "custom_components.monta.config_flow.MontaApiClient",
     ) as mock:
-        mock.return_value.async_request_token = AsyncMock(
+        mock.return_value.async_authenticate = AsyncMock(
             return_value=token_response(),
         )
+        mock.return_value.async_get_auth_information = AsyncMock(
+            return_value=application(
+                ["charge-points", "charge-transactions", "control-charging"],
+            ),
+        )
         yield mock
+
+
+def application(scopes: list[str]) -> Application:
+    """Return the Monta application behind the credentials, with its scopes."""
+    return Application(
+        id=1, name="Home Assistant", client_id=CLIENT_ID, scopes=scopes,
+    )

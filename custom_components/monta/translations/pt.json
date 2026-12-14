@@ -28,6 +28,7 @@
     "error": {
       "auth": "ID do cliente/segredo do cliente está incorreto.",
       "connection": "Não foi possível ligar ao servidor.",
+      "missing_scopes": "A aplicação Monta não tem as permissões {missing_scopes}. Edite a aplicação no Monta Hub para as conceder, ou crie uma que as tenha.",
       "unknown": "Ocorreu um erro desconhecido."
     },
     "abort": {
@@ -59,6 +60,7 @@
     "error": {
       "auth": "ID do cliente/segredo do cliente está incorreto.",
       "connection": "Não foi possível ligar ao servidor.",
+      "missing_scopes": "A aplicação Monta não tem as permissões {missing_scopes}. Edite a aplicação no Monta Hub para as conceder, ou crie uma que as tenha.",
       "unknown": "Ocorreu um erro desconhecido.",
       "wrong_account": "Estas credenciais pertencem a outra conta Monta."
     }
