@@ -106,6 +106,7 @@ async def test_removed_charger_goes_unavailable_quietly(
     await refresh(hass, config_entry)
 
     for entity_id in charger_entities(hass, config_entry, FIRST):
+        assert entity_id is not None
         assert hass.states.get(entity_id).state == STATE_UNAVAILABLE
     assert errors_logged(caplog) == []
 
@@ -129,6 +130,8 @@ async def test_only_a_removed_charger_can_be_deleted(
     account = devices.async_get_device_by_identifier(
         (DOMAIN, f"account_{config_entry.entry_id}"), config_entry.entry_id,
     )
+    assert charger is not None
+    assert account is not None
 
     assert not await async_remove_config_entry_device(hass, config_entry, charger)
     assert not await async_remove_config_entry_device(hass, config_entry, account)
@@ -160,6 +163,8 @@ async def test_wallet_failure_does_not_keep_the_chargers_out(
 
     assert config_entry.state is ConfigEntryState.LOADED
     for entity_id in charger_entities(hass, config_entry, FIRST):
+        assert entity_id is not None
         assert hass.states.get(entity_id).state != STATE_UNAVAILABLE
     wallet = entity_id_for(hass, "sensor", config_entry, "wallet_amount")
+    assert wallet is not None
     assert hass.states.get(wallet).state == STATE_UNAVAILABLE

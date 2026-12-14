@@ -122,7 +122,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     _LOGGER.debug("Set up services")
     for name, schema, handler in SERVICES:
-        hass.services.async_register(DOMAIN, name, handler, schema=schema)
+        # Home Assistant types service schemas with probatio; voluptuous
+        # schemas still work until this moves to it.
+        hass.services.async_register(DOMAIN, name, handler, schema=schema)  # ty: ignore[invalid-argument-type]
 
 
 def async_unload_services(hass: HomeAssistant) -> None:

@@ -57,6 +57,10 @@ def build_credentials_schema(defaults: dict) -> vol.Schema:
 def build_schema(defaults: dict, *, secret_required: bool = True) -> vol.Schema:
     """Build the configuration schema with provided defaults.
 
+    Home Assistant 2026.11 types its forms with probatio, which replaces
+    voluptuous there; voluptuous schemas still work, which is why the call
+    sites tell ty to let them through until this moves to probatio.
+
     The client secret never gets a default: defaults are part of the schema
     the frontend receives, so a stored secret would be sent to the browser.
     Where a secret is already stored the field is optional instead, and
@@ -264,7 +268,8 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="user",
-            data_schema=build_schema(user_input or {}),
+            # Home Assistant types its forms with probatio; see build_schema.
+            data_schema=build_schema(user_input or {}),  # ty: ignore[invalid-argument-type]
             errors=_errors,
             description_placeholders=placeholders,
         )
@@ -331,7 +336,8 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=build_credentials_schema(
+            # Home Assistant types its forms with probatio; see build_schema.
+            data_schema=build_credentials_schema(  # ty: ignore[invalid-argument-type]
                 {CONF_CLIENT_ID: entry.data.get(CONF_CLIENT_ID)},
             ),
             errors=_errors,
@@ -340,7 +346,7 @@ class MontaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     def async_get_options_flow(
-        _config_entry: config_entries.ConfigEntry,
+        config_entry: config_entries.ConfigEntry,  # noqa: ARG004
     ) -> config_entries.OptionsFlow:
         """Get the options flow for this handler."""
         return MontaOptionsFlowHandler()
@@ -360,9 +366,9 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
             client_id = user_input[CONF_CLIENT_ID]
             # The form never shows the stored secret, so a blank one means
             # the user left it alone.
-            client_secret = user_input.get(
+            client_secret: str = user_input.get(
                 CONF_CLIENT_SECRET,
-            ) or self.config_entry.data.get(CONF_CLIENT_SECRET)
+            ) or self.config_entry.data.get(CONF_CLIENT_SECRET, "")
             credentials_changed = client_id != self.config_entry.data.get(
                 CONF_CLIENT_ID,
             ) or client_secret != self.config_entry.data.get(CONF_CLIENT_SECRET)
@@ -474,7 +480,8 @@ class MontaOptionsFlowHandler(config_entries.OptionsFlow):
 
         return self.async_show_form(
             step_id="init",
-            data_schema=build_schema(defaults, secret_required=False),
+            # Home Assistant types its forms with probatio; see build_schema.
+            data_schema=build_schema(defaults, secret_required=False),  # ty: ignore[invalid-argument-type]
             errors=_errors,
             description_placeholders=placeholders,
         )

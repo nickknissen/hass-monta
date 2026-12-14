@@ -4,4 +4,7 @@ set -e
 
 cd "$(dirname "$0")/.."
 
-ruff check . --fix
+# Both run from the Python scripts/setup installed the requirements into, so
+# they are the versions requirements.txt pins and see the same packages.
+python3 -m ruff check . --fix
+python3 -m ty check --python "$(command -v python3)"
