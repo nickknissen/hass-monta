@@ -10,7 +10,15 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.helpers import entity_registry as er
 from monta import MontaApiClientAuthenticationError
-from monta.models import Application, Charge, ChargePoint, TokenResponse, Wallet
+from monta.models import (
+    Application,
+    Charge,
+    ChargePoint,
+    Currency,
+    TokenResponse,
+    Wallet,
+    WalletTransaction,
+)
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.monta.const import DOMAIN
@@ -48,6 +56,7 @@ class FakeMontaClient:
         self.charges_requests: list[tuple[int | None, bool]] = []
         self.wallet_error: Exception | None = None
         self.command_error: Exception | None = None
+        self.transactions: list[WalletTransaction] = []
         self.started: list[int] = []
         self.stopped: list[int] = []
 
@@ -127,10 +136,10 @@ class FakeMontaClient:
             raise self.wallet_error
         return Wallet(id=1, owner_type="user", balance=None, currency=None)
 
-    async def async_get_wallet_transactions(self) -> list[Any]:
-        """Return no transactions."""
+    async def async_get_wallet_transactions(self) -> list[WalletTransaction]:
+        """Return the wallet's transactions, newest first."""
         self._request()
-        return []
+        return copy.deepcopy(self.transactions)
 
 
 def make_charge_point(
@@ -161,6 +170,8 @@ def make_charge(  # noqa: PLR0913
     start_meter_kwh: float | None = None,
     consumed_kwh: float | None = None,
     end_meter_kwh: float | None = None,
+    cost: float | None = None,
+    currency: str | None = None,
 ) -> Charge:
     """Return a charge as the API would describe it."""
     return Charge(
@@ -171,6 +182,12 @@ def make_charge(  # noqa: PLR0913
         start_meter_kwh=start_meter_kwh,
         consumed_kwh=consumed_kwh,
         end_meter_kwh=end_meter_kwh,
+        cost=cost,
+        currency=(
+            Currency(identifier=currency, name=currency, decimals=2)
+            if currency
+            else None
+        ),
     )
 
 
@@ -190,9 +207,11 @@ async def setup_entry(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     await hass.async_block_till_done()
 
 
-async def refresh(hass: HomeAssistant, entry: MockConfigEntry) -> None:
-    """Poll the charge points once, as the scheduled update would."""
-    coordinator = hass.data[DOMAIN][entry.entry_id]["charge_point"]
+async def refresh(
+    hass: HomeAssistant, entry: MockConfigEntry, coordinator_name: str = "charge_point",
+) -> None:
+    """Poll once, as the scheduled update would: the charge points by default."""
+    coordinator = hass.data[DOMAIN][entry.entry_id][coordinator_name]
     await coordinator.async_refresh()
     await hass.async_block_till_done()
 

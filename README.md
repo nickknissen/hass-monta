@@ -85,8 +85,8 @@ Each charger gets its own device:
 | State | Sensor | The charger's state; see the values below. |
 | Type | Sensor | AC or DC. |
 | Visibility | Sensor | Public or private. |
-| Last Charge | Sensor | The state of the latest charge. Its attributes hold the charge's details. |
-| Last Charge Cost | Sensor | The cost of the latest charge, in its currency. |
+| Last Charge | Sensor | The state of the latest charge. Its attributes hold the charge's details; they are not kept in history. |
+| Last Charge Cost | Sensor | The cost of the latest charge, in its currency. A charge without a currency yet keeps the previous one. |
 | Charge Energy | Sensor (kWh) | The energy delivered by the current charge. |
 | Meter Reading | Sensor (kWh) | The charger's meter, including the charge in progress. |
 | Last Meter Reading | Sensor (kWh) | The meter as Monta last reported it. |
@@ -96,7 +96,7 @@ Your Monta account gets a device too:
 | Entity | Type | What it shows |
 | -- | -- | -- |
 | Personal wallet | Sensor | The wallet balance. The `credit` attribute holds the credit. |
-| Latest wallet transactions | Sensor | The state of the latest transaction. The `transactions` attribute lists recent transactions. |
+| Latest wallet transactions | Sensor | The state of the latest transaction. The `transactions` attribute lists recent transactions; it is not kept in history. |
 
 For automations, these are the values of the **State** sensor:
 

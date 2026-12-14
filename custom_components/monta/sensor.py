@@ -14,6 +14,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
+    MATCH_ALL,
     UnitOfEnergy,
 )
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -53,9 +54,6 @@ class MontaSensorEntityDescription(SensorEntityDescription):
     value_fn: Callable[[Any], StateType]
     extra_state_attributes_fn: Callable[[Any], dict[str, Any] | None] | None
     unit_fn: Callable[[Any], str | None] | None = None
-    # The value is a cumulative meter that must never go down: see
-    # MontaMeterSensor.
-    never_decreases: bool = False
 
 
 def last_charge_state(data: ChargePoint) -> str | None:
@@ -182,7 +180,6 @@ CHARGE_POINT_ENTITY_DESCRIPTIONS: tuple[MontaSensorEntityDescription, ...] = (
         suggested_display_precision=3,
         value_fn=charge_meter_reading,
         extra_state_attributes_fn=None,
-        never_decreases=True,
     ),
     MontaSensorEntityDescription(
         key="charge_energy",
@@ -235,10 +232,8 @@ async def async_setup_entry(
         charge_point_coordinator,
         async_add_entities,
         lambda charge_point_id: [
-            (
-                MontaMeterSensor
-                if description.never_decreases
-                else MontaChargePointSensor
+            CHARGE_POINT_SENSOR_CLASSES.get(
+                description.key, MontaChargePointSensor,
             )(
                 charge_point_coordinator,
                 entry,
@@ -347,6 +342,49 @@ class MontaMeterSensor(MontaChargePointSensor, RestoreSensor):
         return reading
 
 
+class MontaLastChargeSensor(MontaChargePointSensor):
+    """The newest charge, with the whole charge as attributes.
+
+    The attributes are kept out of the recorder: they change with every
+    update of a running charge, and the recorder would store them each time.
+    """
+
+    _unrecorded_attributes = frozenset({MATCH_ALL})
+
+
+class MontaChargeCostSensor(MontaChargePointSensor, RestoreSensor):
+    """The cost of the newest charge, in the currency charges are paid in.
+
+    The unit is the newest charge's currency. A charge without one, such as
+    one that has only just started, keeps the last currency seen, which is
+    also restored across restarts: the sensor is monetary, and Home
+    Assistant warns about the statistics of one whose unit changes.
+    """
+
+    _currency: str | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the currency reported before the restart."""
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_sensor_data()) is not None:
+            self._currency = last.native_unit_of_measurement
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        """Return the newest currency seen."""
+        if currency := super().native_unit_of_measurement:
+            self._currency = currency
+        return self._currency
+
+
+# The charge point sensors that need more than MontaChargePointSensor, by key.
+CHARGE_POINT_SENSOR_CLASSES: dict[str, type[MontaChargePointSensor]] = {
+    "charge_state": MontaLastChargeSensor,
+    "charge_cost": MontaChargeCostSensor,
+    "charge_meter_reading": MontaMeterSensor,
+}
+
+
 class MontaWalletSensor(CoordinatorEntity[MontaWalletCoordinator], SensorEntity):
     """monta Sensor class."""
 
@@ -402,10 +440,16 @@ class MontaWalletSensor(CoordinatorEntity[MontaWalletCoordinator], SensorEntity)
 class MontaTransactionsSensor(
     CoordinatorEntity[MontaTransactionCoordinator], SensorEntity,
 ):
-    """monta Sensor class."""
+    """The newest wallet transaction, with the latest ones as attributes.
+
+    The transaction list is kept out of the recorder: it holds every
+    transaction the API returns, and the recorder would store it on each
+    state change.
+    """
 
     _attr_attribution = ATTRIBUTION
     _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset({"transactions"})
     entity_description: MontaSensorEntityDescription
 
     def __init__(
