@@ -1,0 +1,28 @@
+[project]
+name = "hass-monta"
+# A placeholder: the released version is in manifest.json.
+version = "0.0.0"
+description = "Monta integration for Home Assistant"
+requires-python = ">=3.14.2"
+dependencies = [
+    # Matches the homeassistant key in hacs.json.
+    "homeassistant==2026.11.0",
+    # Matches the requirement in manifest.json.
+    "monta==1.3.0",
+]
+
+[dependency-groups]
+dev = [
+    "colorlog==6.12.0",
+    "debugpy==1.8.22",
+    # Must match the Home Assistant version pinned above. The bluetooth extra pins the Bluetooth
+    # packages it patches in every test (such as habluetooth) to that release's.
+    "pytest-homeassistant[bluetooth]==2026.11.0",
+    "ruff==0.17.7",
+    "ty==1.4.0",
+]
+
+[tool.uv]
+# Home Assistant loads the integration from custom_components, so there is
+# nothing to build or install.
+package = false

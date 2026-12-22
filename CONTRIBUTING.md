@@ -16,7 +16,7 @@ Pull requests are the best way to propose changes to the codebase.
 1. Fork the repo and create your branch from `main`.
 2. If you've changed something, update the documentation.
 3. Make sure your code lints (using `scripts/lint`).
-4. Test your contribution (using `scripts/test`), and add tests for what you changed.
+4. Test your contribution (using `uv run pytest`), and add tests for what you changed.
 5. Issue that pull request!
 
 ## Any contributions you make will be under the MIT Software License
@@ -48,17 +48,18 @@ Use [black](https://github.com/ambv/black) to make sure the code follows the sty
 
 ## Test your code modification
 
-The tests are in `tests/` and run with [pytest](https://docs.pytest.org). Install the requirements
-once with `scripts/setup`, then run them all:
+The tests are in `tests/` and run with [pytest](https://docs.pytest.org). Dependencies
+are managed with [uv](https://docs.astral.sh/uv/getting-started/installation/). Install it, then
+run all the tests; the first run sets up the environment:
 
 ```bash
-scripts/test
+uv run pytest
 ```
 
-Arguments are passed on to pytest, for example to run a single file:
+Or run a single file:
 
 ```bash
-scripts/test tests/test_switch.py
+uv run pytest tests/test_switch.py
 ```
 
 The same tests run on every pull request.

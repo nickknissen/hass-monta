@@ -16,17 +16,14 @@ jobs:
         - name: "Checkout the repository"
           uses: "actions/checkout@v7.0.1"
 
-        - name: "Set up Python"
-          uses: actions/setup-python@v7.1.0
-          with:
-            python-version: "3.14"
-            cache: "pip"
+        - name: "Set up uv"
+          uses: "astral-sh/setup-uv@v10.4.2"
 
-        - name: "Install requirements"
-          run: python3 -m pip install -r requirements.txt
+        - name: "Install dependencies"
+          run: uv sync --locked
 
         - name: "Run"
-          run: python3 -m ruff check .
+          run: uv run --locked ruff check .
 
   ty:
     name: "Ty"
@@ -35,16 +32,11 @@ jobs:
         - name: "Checkout the repository"
           uses: "actions/checkout@v7.0.1"
 
-        - name: "Set up Python"
-          uses: actions/setup-python@v7.1.0
-          with:
-            python-version: "3.14"
-            cache: "pip"
+        - name: "Set up uv"
+          uses: "astral-sh/setup-uv@v10.4.2"
 
-        - name: "Install requirements"
-          run: python3 -m pip install -r requirements.txt
+        - name: "Install dependencies"
+          run: uv sync --locked
 
-        # Points ty at the interpreter the requirements went into, as there
-        # is no virtual environment for it to find.
         - name: "Run"
-          run: python3 -m ty check --python "$(command -v python3)"
+          run: uv run --locked ty check
