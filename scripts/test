@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+
+set -e
+
+cd "$(dirname "$0")/.."
+
+# Arguments go to pytest, such as a single test file to run.
+python3 -m pytest "$@"
