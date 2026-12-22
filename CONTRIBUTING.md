@@ -16,7 +16,7 @@ Pull requests are the best way to propose changes to the codebase.
 1. Fork the repo and create your branch from `main`.
 2. If you've changed something, update the documentation.
 3. Make sure your code lints (using `scripts/lint`).
-4. Test you contribution.
+4. Test your contribution (using `scripts/test`), and add tests for what you changed.
 5. Issue that pull request!
 
 ## Any contributions you make will be under the MIT Software License
@@ -47,6 +47,21 @@ People *love* thorough bug reports. I'm not even kidding.
 Use [black](https://github.com/ambv/black) to make sure the code follows the style.
 
 ## Test your code modification
+
+The tests are in `tests/` and run with [pytest](https://docs.pytest.org). Install the requirements
+once with `scripts/setup`, then run them all:
+
+```bash
+scripts/test
+```
+
+Arguments are passed on to pytest, for example to run a single file:
+
+```bash
+scripts/test tests/test_switch.py
+```
+
+The same tests run on every pull request.
 
 This custom component is based on [monta template](https://github.com/nickknissen/hass-monta).
 
