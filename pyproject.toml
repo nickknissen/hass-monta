@@ -18,7 +18,7 @@ dev = [
     # Must match the Home Assistant version pinned above. The bluetooth extra pins the Bluetooth
     # packages it patches in every test (such as habluetooth) to that release's.
     "pytest-homeassistant[bluetooth]==2026.11.0",
-    "ruff==0.17.7",
+    "ruff==0.17.8",
     "ty==1.5.0",
 ]
 
