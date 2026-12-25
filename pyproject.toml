@@ -14,7 +14,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "colorlog==6.12.0",
-    "debugpy==1.8.22",
+    "debugpy==1.8.23",
     # Must match the Home Assistant version pinned above. The bluetooth extra pins the Bluetooth
     # packages it patches in every test (such as habluetooth) to that release's.
     "pytest-homeassistant[bluetooth]==2026.11.0",
