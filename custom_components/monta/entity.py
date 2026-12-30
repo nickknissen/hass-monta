@@ -82,13 +82,15 @@ class MontaEntity(CoordinatorEntity[MontaChargePointCoordinator]):
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information about this Wallbox device."""
-        info = DeviceInfo(identifiers={(DOMAIN, str(self.charge_point_id))})
-        if (chargepoint := self.charge_point) is not None:
-            info["name"] = f"Monta - {chargepoint.name}"
-            info["manufacturer"] = chargepoint.brand_name
-            info["model"] = chargepoint.model_name
-            info["sw_version"] = chargepoint.firmware_version
-        return info
+        if (chargepoint := self.charge_point) is None:
+            return DeviceInfo(identifiers={(DOMAIN, str(self.charge_point_id))})
+        return DeviceInfo(
+            identifiers={(DOMAIN, str(self.charge_point_id))},
+            name=f"Monta - {chargepoint.name}",
+            manufacturer=chargepoint.brand_name,
+            model=chargepoint.model_name,
+            sw_version=chargepoint.firmware_version,
+        )
 
 
 @callback
